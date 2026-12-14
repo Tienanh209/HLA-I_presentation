@@ -12,7 +12,8 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
    (`datasets/final`: 37 allele, 20.439 dương; `datasets/final_v1_15alleles`: bản cũ 15 allele, không dùng cho Stage 1).
    **NEG_RATIO = 20** decoy mỗi loại (N1/N2/N3) trên mỗi dương (chance AUPRC ≈ 0.048); đối chiếu với công cụ đã công bố làm sau.
    Bản dựng đầu dùng 10 (628.709 hàng): `s4_build.py` tự lưu thành `datasets/final/dataset_neg10.csv.gz`; kết quả cũ trong `results/runs/stage1*` thuộc bản 1:10, không trộn với kết quả 1:20 (dùng `run_name` mới).
-   Dựng lại bằng data.ipynb mục 1c (chỉ chạy `s4_build.py`). Số hàng bản 1:20 sẽ có sau khi dựng (dự kiến khoảng 1,25 triệu).
+   Dựng lại bằng data.ipynb mục 1c (chỉ chạy `s4_build.py`). Bản 1:20 đã dựng (14/12): 1.227.194 hàng, 37 allele, 20.439 dương (cùng dương và cùng chia tập như bản 1:10), 0 lỗi kiểm tra.
+   Lưu ý: tập `temporal` chỉ có khoảng 15 decoy mỗi loại trên mỗi dương (chance 0.063, không phải 0.048); bản 1:10 cũng thiếu tương tự (chưa chẩn đoán nguyên nhân).
    `scripts/stage_raw_data.py` (data.ipynb) copy `dataset.csv.gz`, `hla_prot.fasta`, `panel_allele_table.csv` vào `data/raw/hla9mer_s2/`. Không có `download_data.sh`.
 2. `scripts/prepare_data.py --datasets hla9mer_s2`: raw → `data/processed/hla9mer_s2/` (`dataset.parquet`, fasta, panel, `splits/default.json`).
    Thống kê → `results/data_inventory/<ds>_stats.json`.
