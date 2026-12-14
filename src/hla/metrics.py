@@ -1,0 +1,62 @@
+# -*- coding: utf-8 -*-
+"""Chỉ số: AUPRC, AUROC, recall tại precision 0,9; khoảng tin cậy bootstrap theo nhóm peptide."""
+from __future__ import annotations
+
+import numpy as np
+
+_trapz = getattr(np, "trapezoid", None) or np.trapz
+
+
+def curves(y, s, w):
+    o = np.argsort(-s, kind="stable")
+    s_, y_, w_ = s[o], y[o], w[o]
+    tp = np.cumsum(w_ * y_)
+    fp = np.cumsum(w_ * (1 - y_))
+    last = np.r_[s_[1:] != s_[:-1], True]
+    return tp[last], fp[last], s_[last]
+
+
+def summarize(tp, fp):
+    P, N = tp[-1], fp[-1]
+    prec = tp / np.maximum(tp + fp, 1e-12)
+    rec, fpr = tp / P, fp / N
+    auprc = float(np.sum(np.diff(np.r_[0, rec]) * prec))
+    auroc = float(_trapz(np.r_[0, rec], np.r_[0, fpr]))
+    ok = prec >= 0.9
+    return auroc, auprc, float(rec[ok].max()) if ok.any() else 0.0
+
+
+def point_metrics(y, s):
+    """(auroc, auprc, rec90) không bootstrap."""
+    tp, fp, _ = curves(y.astype(float), s, np.ones(len(y)))
+    return summarize(tp, fp)
+
+
+def evaluate(y, s, groups, rng, n_boot=200, thr=None):
+    """Chỉ số điểm + khoảng 95% bootstrap (lấy mẫu lại NHÓM peptide, không phải hàng)."""
+    y = y.astype(float)
+    au, ap, r90 = point_metrics(y, s)
+    G = groups.max() + 1
+    boots = []
+    for _ in range(n_boot):
+        w = np.bincount(rng.integers(0, G, G), minlength=G)[groups].astype(float)
+        boots.append(summarize(*curves(y, s, w)[:2]))
+    lo, hi = np.percentile(boots, 2.5, axis=0), np.percentile(boots, 97.5, axis=0)
+    out = dict(n_pos=int(y.sum()), n_neg=int(len(y) - y.sum()), chance_auprc=float(y.mean()),
+               auroc=au, auroc_lo=lo[0], auroc_hi=hi[0], auprc=ap, auprc_lo=lo[1], auprc_hi=hi[1],
+               rec90=r90, rec90_lo=lo[2], rec90_hi=hi[2])
+    if thr is not None and np.isfinite(thr):
+        pr = s >= thr
+        TP, FP = (pr & (y == 1)).sum(), (pr & (y == 0)).sum()
+        FN, TN = (~pr & (y == 1)).sum(), (~pr & (y == 0)).sum()
+        den = np.sqrt(float(TP + FP) * (TP + FN) * (TN + FP) * (TN + FN))
+        out.update(thr_precision=TP / max(TP + FP, 1), thr_recall=TP / max(TP + FN, 1),
+                   mcc=(TP * TN - FP * FN) / den if den > 0 else 0.0)
+    return out
+
+
+def threshold_p90(y, s):
+    """Ngưỡng điểm nhỏ nhất vẫn cho precision >= 0,9 (chọn trên validation)."""
+    tp, fp, ss = curves(y.astype(float), s, np.ones(len(y)))
+    ok = tp / np.maximum(tp + fp, 1e-12) >= 0.9
+    return float(ss[ok][-1]) if ok.any() else np.nan

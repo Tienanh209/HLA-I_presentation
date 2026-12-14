@@ -29,6 +29,10 @@ def plot_run(run: str):
         print(f"[plot] chưa có {path} (run chưa ghi metric nào, xem train.log / nohup.out)")
         return
     df = pd.read_csv(path)
+    if "split" not in df.columns:      # metrics.csv của thí nghiệm Stage 1 (exp/model/test_set/auprc...), không phải đường cong huấn luyện
+        print(f"[plot] {path} là bảng kết quả thí nghiệm (không có cột split): xem results/{run}/summary.csv; "
+              f"hình theo thí nghiệm sẽ thêm khi chốt kết quả.")
+        return
     out = project_path("figures")
     out.mkdir(exist_ok=True)
     tr, va, te = (df[df["split"] == s] for s in ("train", "valid", "test"))

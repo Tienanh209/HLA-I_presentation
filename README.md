@@ -28,8 +28,8 @@ Code chỉ đi một chiều Mac → GitHub → Drive; **không sửa code trên
 
 | Thư mục | Nội dung |
 |---|---|
-| `src/` | logic dùng chung (`utils.py`: đường dẫn, log, seed, checkpoint, metric) |
-| `scripts/` | script chạy được: `prepare_data.py`, `copy_data.sh`, `plot.py` |
+| `src/` | logic dùng chung (`utils.py`) và lớp thí nghiệm Stage 1 (`src/hla/`) |
+| `scripts/` | `train.py`, `prepare_data.py`, `copy_data.sh`, `plot.py`, `data_pipeline/` (đóng băng) |
 | `configs/` | cấu hình YAML |
 | `notebooks/` | `data.ipynb` (CPU), `train.ipynb` (GPU) — chỉ gọi script |
 | `data_sample/` | data giả, cùng cấu trúc data thật, để smoke test ở local |

@@ -1,19 +1,15 @@
-# Cấu hình mặc định (khung; điền thêm khi có data và model)
-seed: 42
-
-data:
-  dataset: TODO          # tên bộ data, ứng với thư mục con trong data_dir
-  split_mode: random     # random | ... (splits/<mode>.json)
-  max_len: 15            # độ dài peptide tối đa (HLA-I thường 8-14 aa)
-  num_workers: 2
-
-model: {}                # TODO: tham số model
-
-train:
-  epochs: 50
-  batch_size: 256
-  lr: 0.001
-  weight_decay: 0.0001
-  ckpt_every_steps: 500   # checkpoint mỗi N step (ngoài checkpoint cuối epoch)
-  log_every_steps: 50
-  threshold: 0.5          # ngưỡng sigmoid khi tính F1
+# Cấu hình mặc định của Stage 1 (chỉ ghi những khoá muốn khác giá trị mặc định trong src/hla/settings.py;
+# xem file đó cho toàn bộ khoá và ý nghĩa). Ghi đè bằng dòng lệnh: --set key=value
+dataset: hla9mer_s2          # data/processed/<dataset>/dataset.parquet
+data_dir: data/processed     # train.ipynb truyền --data_dir /content/data
+run: [A, B, C, E, L]
+seeds: [1, 2, 3]
+train_neg: N2
+epochs: 10
+batch: 1024
+lr: 0.002
+max_train_rows: 300000
+cache_rows: 100000         # NEG_RATIO=20: gấp đôi mức 50000 của bản 1:10, giữ số dương trong pool
+plm: 650M                    # PLM chính; thang B = plm_list
+plm_list: [150M, 650M, esmc300m, esmc600m, protbert, prott5]
+main: gat                    # classifier cho D, F, G, H (chốt sau khi có kết quả C)

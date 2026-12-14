@@ -1,0 +1,13 @@
+allele,nn_allele,nn_dseq,neighbour_type
+HLA-A*02:01,HLA-A*02:06,2,twin
+HLA-A*02:06,HLA-A*02:01,2,twin
+HLA-A*24:02,HLA-B*35:01,25,isolated
+HLA-A*11:01,HLA-B*08:01,30,isolated
+HLA-A*01:01,HLA-A*24:02,31,isolated
+HLA-B*07:02,HLA-B*15:01,29,isolated
+HLA-B*35:01,HLA-B*35:03,2,twin
+HLA-B*35:03,HLA-B*35:01,2,twin
+HLA-B*15:01,HLA-A*24:02,29,isolated
+HLA-B*08:01,HLA-A*11:01,30,isolated
+HLA-C*07:01,HLA-A*02:01,30,isolated
+HLA-C*04:01,HLA-B*07:02,30,isolated

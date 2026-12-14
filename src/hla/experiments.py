@@ -1,0 +1,291 @@
+# -*- coding: utf-8 -*-
+"""Các thí nghiệm. Mỗi thí nghiệm là một hàm sinh danh sách Job (khai báo), nên có thể in kế hoạch mà không huấn luyện.
+
+Mọi mô hình trong A, B, C chạy HAI phiên bản (hậu tố !free / !reliant): cột chênh (reliant - free)
+là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat chỉ có !reliant (cần các nút của rãnh HLA).
+
+  A  Ablation: baseline đi lên từ đâu, mỗi bước thêm MỘT thứ.
+       aac+LR -> onehot+LR -> onehot+MLP -> CNN -> PLM+CNN -> PLM+mCNN
+  B  Biểu diễn peptide nào tốt nhất: cố định MLP, đổi biểu diễn
+       (onehot, BLOSUM, AAC+DPC; mean / từng vị trí / onehot+từng vị trí của mỗi PLM).
+  C  Classifier nào: cnn, mcnn, bilstm, gat, hgat (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
+
+  D  Ma trận decoy N1/N2/N3 (huấn luyện x kiểm tra)
+  E  Mã hoá allele none / id / pseudo, từng allele, và allele holdout cố định
+  F  Dữ liệu công bố sau mốc T          G  Tái khám phá anchor (đột biến từng vị trí)
+  H  Rò rỉ theo nghiên cứu              L  Leave-one-allele-out (module loao)
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Iterator
+
+import numpy as np
+import pandas as pd
+import torch
+
+from .data import L as PEPLEN, POS34
+
+FR = ("free", "reliant")
+
+
+@dataclass(frozen=True)
+class Job:
+    exp: str
+    model: str
+    split: str
+    neg: str
+    per_allele: bool = False
+
+
+def _primary(S):
+    return "conv_test", S.cfg.train_neg
+
+
+# ====================================================================== A, B, C
+def jobs_A(S) -> Iterator[Job]:
+    sp, neg = _primary(S)
+    tag = S.main_plm
+    for m in FR:
+        for nm in ("lr:aac",        # chỉ thành phần acid amin (mất vị trí)
+                   "lr:onehot",     # + vị trí, vẫn tuyến tính
+                   "mlp:onehot",    # + phi tuyến
+                   "cnn"):          # + motif cục bộ chia sẻ trọng số
+            yield Job("A", f"{nm}!{m}", sp, neg)
+        for arch in ("cnn", "mcnn"):  # + PLM thay cho one-hot, rồi + motif nhiều độ dài
+            yield Job("A", f"plm:{arch}!{m}#{tag}", sp, neg)
+
+
+def jobs_B(S) -> Iterator[Job]:
+    sp, neg = _primary(S)
+    for m in FR:
+        for ft in ("onehot", "blosum", "aacdpc"):
+            yield Job("B", f"mlp:{ft}!{m}", sp, neg)
+    for tag in S.cfg.plm_list:
+        for ft in ("esmmean", "esmpos", "ohesmpos"):
+            for m in FR:
+                yield Job("B", f"mlp:{ft}!{m}#{tag}", sp, neg)
+
+
+def top_archs(S, k=2):
+    """k classifier reliant tốt nhất ở C (one-hot), tính theo seed NHỎ NHẤT để mọi seed chọn giống nhau."""
+    R = S.store.frame()
+    if R.empty:
+        return []
+    c = R[(R.exp == "C") & (R.test_set == f"conv_test|{S.cfg.train_neg}")
+          & R.model.str.endswith("!reliant") & ~R.model.str.contains(":")]
+    if c.empty:
+        return []
+    c = c[c.seed == c.seed.min()]
+    best = {m.split("!")[0]: a for m, a in zip(c.model, c.auprc)}
+    return [a for a, _ in sorted(best.items(), key=lambda x: -x[1])[:k]]
+
+
+def jobs_C(S, dry=False) -> Iterator[Job]:
+    sp, neg = _primary(S)
+    for arch in S.cfg.archs:
+        for m in FR:
+            if arch == "hgat" and m == "free":
+                continue                                   # hgat cần các nút rãnh HLA
+            yield Job("C", f"{arch}!{m}", sp, neg, True)
+    top = S.cfg.c_plm_archs or ([] if dry else top_archs(S))
+    if dry and not S.cfg.c_plm_archs:
+        yield Job("C", "plm:<2 classifier reliant tốt nhất ở C>", sp, neg, True)
+    if not dry:
+        S.log(f"   classifier chạy lại trên PLM {S.main_plm}: {top}")
+    for arch in top:
+        for m in FR:
+            if arch == "hgat" and m == "free":
+                continue
+            yield Job("C", f"plm:{arch}!{m}#{S.main_plm}", sp, neg, True)
+
+
+# ====================================================================== D..H
+def jobs_D(S) -> Iterator[Job]:
+    M, tag = S.cfg.main, S.main_plm
+    for trn in ("N1", "N2", "N3"):
+        for tneg in ("N1", "N2", "N3"):
+            for nm in (f"{M}!reliant", f"plm:{M}!reliant#{tag}"):
+                yield Job("D", f"{nm}@{trn}", "conv_test", tneg)
+
+
+def jobs_E(S) -> Iterator[Job]:
+    sp, neg = _primary(S)
+    tag = S.main_plm
+    names = [f"{a}{s}" for a in ("cnn", "mcnn") for s in ("!free", ":id", "!reliant")]
+    names += [f"plm:{a}!{m}#{tag}" for a in ("cnn", "mcnn") for m in FR]
+    for nm in names:
+        yield Job("E", nm, sp, neg, True)
+        yield Job("E", nm, "allele_holdout", neg, True)      # bị bỏ nếu không có allele holdout
+
+
+def jobs_F(S) -> Iterator[Job]:
+    M, tag, neg = S.cfg.main, S.main_plm, S.cfg.train_neg
+    for nm in ("lr:onehot!reliant", f"{M}!free", f"{M}!reliant", f"plm:{M}!reliant#{tag}"):
+        yield Job("F", nm, "temporal", neg, True)
+        yield Job("F", nm, "conv_test", neg)
+
+
+def jobs_H(S) -> Iterator[Job]:
+    M, tag, neg = S.cfg.main, S.main_plm, S.cfg.train_neg
+    for nm in (f"{M}!reliant", f"plm:{M}!reliant#{tag}"):
+        yield Job("H", nm, "conv_test", neg)
+        yield Job("H", f"{nm}@S", "study_holdout", neg)
+
+
+JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H}
+TITLES = {
+    "A": "A: ablation, baseline đi lên từ đâu (mỗi bước thêm MỘT thứ; free và reliant)",
+    "B": "B: biểu diễn peptide nào tốt nhất (cùng MLP, cùng số hàng; free và reliant)",
+    "C": "C: classifier nào (one-hot, rồi PLM chính cho hai classifier tốt nhất)",
+    "D": "D: ma trận decoy (huấn luyện x kiểm tra)",
+    "E": "E: mã hoá allele (none / id / pseudo), từng allele, và allele chưa từng thấy",
+    "F": "F: dữ liệu công bố sau T",
+    "G": "G: tái khám phá anchor (đột biến từng vị trí)",
+    "H": "H: rò rỉ theo nghiên cứu",
+    "L": "L: leave-one-allele-out",
+}
+
+
+def chance_row(S):
+    """Dòng 'chance' của A: AUPRC của dự đoán ngẫu nhiên = tỉ lệ dương."""
+    sp, neg = _primary(S)
+    key = f"{sp}|{neg}"
+    if S.store.has("A", "chance", key, S.seed):
+        return
+    d = S.data.test_set(sp, neg)
+    c = float(d.y.mean())
+    S.store.add(dict(exp="A", model="chance", test_set=key, test_neg=neg, train_neg=neg, n_train=S.TR.n, plm="",
+                     seed=S.seed, n_pos=int(d.y.sum()), n_neg=int((1 - d.y).sum()), chance_auprc=c,
+                     auroc=.5, auroc_lo=.5, auroc_hi=.5, auprc=c, auprc_lo=c, auprc_hi=c,
+                     rec90=0, rec90_lo=0, rec90_hi=0))
+
+
+def run_jobs(S, code):
+    """Chạy các Job của một thí nghiệm. Một mô hình lỗi chỉ bỏ qua mô hình đó, không dừng cả lượt."""
+    last = None
+    for job in JOBS[code](S):
+        if job.split == "allele_holdout" and not S.data.hold:
+            continue
+        tag = S.spec(job.model).plm
+        if tag and last and tag != last:
+            S.plm.free()                     # trả VRAM trước khi nạp PLM kế tiếp
+        last = tag or last
+        try:
+            S.evaluate(job.exp, job.model, job.split, job.neg, job.per_allele)
+        except Exception as e:               # noqa: BLE001
+            S.log(f"   bỏ {job.model}: {type(e).__name__}: {str(e)[:170]}")
+            S.failures.append((f"{job.exp} {job.model} {job.split}", f"{type(e).__name__}: {str(e)[:120]}"))
+    S.plm.free()
+
+
+def print_plan(S):
+    """In danh sách mô hình sẽ huấn luyện, không huấn luyện gì."""
+    for code in S.cfg.run:
+        S.log(f"\n=== {TITLES[code]}")
+        if code in JOBS:
+            seen, n = set(), 0
+            gen = jobs_C(S, dry=True) if code == "C" else JOBS[code](S)
+            for j in gen:
+                k = (j.model, j.split, j.neg)
+                if k in seen:
+                    continue
+                seen.add(k)
+                n += 1
+                S.log(f"   {j.model:<34} {j.split:<15} neg={j.neg}{'  +từng allele' if j.per_allele else ''}")
+            S.log(f"   -> {n} lượt đánh giá")
+        elif code == "G":
+            S.log(f"   mô hình {S.cfg.main}!reliant, đột biến từng vị trí trên các dương của conv_test")
+        elif code == "L":
+            S.log(f"   mô hình {S.cfg.loao_models}, mỗi allele đủ dương bị bỏ khỏi huấn luyện lần lượt")
+
+
+# ====================================================================== G, bản đồ attention
+def run_anchor(S):
+    """G: với mỗi allele, làm hỏng từng vị trí của peptide dương và đo điểm tụt. Vị trí quan trọng nhất
+    có trùng P2 / P9 (anchor) và có tương quan với độ thông tin của motif trong train không?"""
+    from scipy.stats import spearmanr
+    fn = f"{S.cfg.out_dir}/anchor_seed{S.seed}.csv"
+    if os.path.exists(fn):
+        S.log(f"   anchor đã có {fn}, bỏ qua")
+        return
+    sc = S.model(f"{S.cfg.main}!reliant").score
+    d = S.data.test_set("conv_test", S.cfg.train_neg)
+    TR = S.TR
+    bgf = np.bincount(TR.P[TR.y == 0].ravel(), minlength=21)[:20] + 1
+    bgf = bgf / bgf.sum()
+    out = []
+    for a in sorted(set(d.al[d.y == 1])):
+        m = (d.al == a) & (d.y == 1)
+        if m.sum() < 50:
+            continue
+        dd = d.sub(m)
+        base = sc(dd)
+        imp = []
+        for pos in range(PEPLEN):
+            drops = []
+            for _ in range(5):
+                P = dd.P.copy()
+                P[:, pos] = S.rng.choice(20, size=dd.n, p=bgf)
+                drops.append((base - sc(dd.with_peptide_codes(P))).mean())
+            imp.append(float(np.mean(drops)))
+        trp = TR.P[(TR.y == 1) & (TR.al == a)]
+        if len(trp) > 30:
+            ic = []
+            for i in range(PEPLEN):
+                f = (np.bincount(trp[:, i], minlength=21)[:20] + 0.5) / (len(trp) + 10)
+                ic.append(float(np.sum(f * np.log2(f / bgf))))
+            rho = spearmanr(imp, ic).correlation
+        else:
+            rho = np.nan
+        top2 = sorted(int(x) for x in np.argsort(imp)[-2:] + 1)
+        out.append(dict(allele=a, n_pos=int(m.sum()), top2_importance=f"P{top2[0]},P{top2[1]}",
+                        P2_P9_in_top2=top2 == [2, 9], spearman_importance_vs_IC=rho,
+                        **{f"imp_P{i + 1}": imp[i] for i in range(PEPLEN)}))
+        S.log(f"   {a:<12} top-2: P{top2[0]}, P{top2[1]}   spearman(importance, IC)={rho:.2f}")
+    pd.DataFrame(out).assign(seed=S.seed).to_csv(fn, index=False)
+
+
+def save_attention_map(S, name="hgat!reliant"):
+    """Attention trung bình (9 vị trí peptide x 34 residue rãnh) của hgat, mỗi allele. Nếu P2 và P9 dồn attention
+    vào các residue của túi B và túi F thì mô hình đã học đúng sinh học."""
+    fn = f"{S.cfg.out_dir}/attn_map_seed{S.seed}.csv"
+    if os.path.exists(fn):
+        return
+    m = S.model(name).net
+    if getattr(m, "kind", "") != "hgat":
+        S.log("   không có mô hình hgat để vẽ attention")
+        return
+    d = S.data.test_set("conv_test", S.cfg.train_neg)
+    d = d.sub(d.y == 1)
+    out = []
+    for a in sorted(set(d.al)):
+        dd = d.sub(d.al == a)
+        if dd.n < 30:
+            continue
+        X = torch.tensor(dd.P).to(S.dev)
+        W = m.groove_attention(X, torch.tensor(dd.A).to(S.dev)).float().cpu().numpy().mean(0)    # (9, 34)
+        for i in range(PEPLEN):
+            out.append(dict(allele=a, pep_pos=i + 1, **{f"groove_{POS34[j]}": float(W[i, j]) for j in range(34)}))
+    pd.DataFrame(out).assign(seed=S.seed).to_csv(fn, index=False)
+    S.log(f"   đã lưu bản đồ attention: {fn}")
+
+
+def run_experiment(S, code):
+    S.log(f"\n=== {TITLES[code]} ===")
+    if code == "H" and not S.data.has_study:
+        S.log("   dataset không có pmids/parent: bỏ H")
+        return
+    if code == "A":
+        chance_row(S)
+    if code in JOBS:
+        run_jobs(S, code)
+    if code == "C":
+        try:
+            save_attention_map(S)
+        except Exception as e:                # noqa: BLE001
+            S.log(f"   bỏ bản đồ attention: {type(e).__name__} {str(e)[:120]}")
+            S.failures.append(("C attention_map", f"{type(e).__name__}: {str(e)[:120]}"))
+    elif code == "G":
+        run_anchor(S)

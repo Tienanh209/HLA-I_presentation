@@ -1,0 +1,170 @@
+# -*- coding: utf-8 -*-
+"""Kiến trúc mạng.
+
+PeptideNet nhận peptide 9 vị trí. Đầu vào peptide là mã acid amin (H = 0, one-hot qua Embedding)
+hoặc embedding PLM (n, 9, H). Allele vào theo một trong ba chế độ:
+  none    mô hình không thấy allele (allele-free)
+  id      embedding học theo ID allele (chỉ biết allele đã thấy khi huấn luyện)
+  pseudo  pseudosequence 34 residue (allele-reliant)
+
+Kiến trúc (kind):
+  cnn     MỘT lớp Conv1d kernel 3 trên 9 vị trí, KHÔNG max-pool; flatten rồi đầu MLP
+  mcnn    Conv1d kernel 1, 3, 5, 7 nối lại (cũng không max-pool)
+  bilstm  mcnn rồi BiLSTM đọc theo thứ tự vị trí
+  gat     graph attention trên chuỗi peptide (cạnh giữa vị trí cách nhau <= window);
+          bản pseudo thêm MỘT nút allele nối với mọi vị trí (gat không có mode id)
+  hgat    đồ thị dị thể: 9 nút peptide + 34 nút residue rãnh HLA; cạnh peptide-rãnh đầy đủ
+          (attention tự học) hoặc theo bản đồ tiếp xúc nếu có. Chỉ có mode pseudo.
+"""
+from __future__ import annotations
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from .data import L
+
+NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat")
+ALLELE_MODES = ("none", "id", "pseudo")
+
+
+class GATLayer(nn.Module):
+    """Graph attention dày đặc (<= 43 nút): nút i chỉ attend các nút j có mask[i, j] = True.
+    Sau attention có residual + LayerNorm + FFN. Không cần torch_geometric."""
+
+    def __init__(self, dm, heads, drop=0.1):
+        super().__init__()
+        assert dm % heads == 0
+        self.h, self.dk = heads, dm // heads
+        self.W = nn.Linear(dm, dm, bias=False)
+        self.a_src = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
+        self.a_dst = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
+        self.ln, self.ln2, self.drop = nn.LayerNorm(dm), nn.LayerNorm(dm), nn.Dropout(drop)
+        self.ff = nn.Sequential(nn.Linear(dm, 2 * dm), nn.ReLU(), nn.Linear(2 * dm, dm))
+        self.keep, self.attn = False, None
+
+    def forward(self, x, mask):
+        B, N, _ = x.shape
+        z = self.W(x).view(B, N, self.h, self.dk)
+        es = (z * self.a_src).sum(-1).permute(0, 2, 1)        # (B,h,N) nút nguồn j
+        ed = (z * self.a_dst).sum(-1).permute(0, 2, 1)        # (B,h,N) nút đích i
+        e = F.leaky_relu(ed.unsqueeze(-1) + es.unsqueeze(-2), 0.2)
+        e = e.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
+        al = torch.softmax(e, -1)
+        if self.keep:
+            self.attn = al.detach()
+        out = torch.einsum("bhij,bjhd->bihd", self.drop(al), z).reshape(B, N, -1)
+        x = self.ln(x + out)
+        return self.ln2(x + self.ff(x))
+
+
+class PeptideNet(nn.Module):
+    def __init__(self, kind, H, mode, n_ids, d=32, ch=48, hid=128, heads=4, dm=64,
+                 layers=3, window=2, contact=None):
+        super().__init__()
+        if kind not in NET_KINDS:
+            raise ValueError(f"kiến trúc lạ: {kind}")
+        if mode not in ALLELE_MODES:
+            raise ValueError(f"mode allele lạ: {mode}")
+        if kind == "hgat" and mode != "pseudo":
+            raise ValueError("hgat chỉ có bản allele-reliant (cần các nút residue của rãnh HLA)")
+        if kind == "gat" and mode == "id":
+            raise ValueError("gat chỉ nhận mode none hoặc pseudo")
+        self.kind, self.mode, self.H = kind, mode, H
+        self.inner = kind in ("gat", "hgat")          # allele dùng BÊN TRONG thân, không nối vào cuối
+        self.pe = nn.Linear(H, d) if H else nn.Embedding(21, d)
+
+        if kind in ("cnn", "mcnn"):
+            ks = (1, 3, 5, 7) if kind == "mcnn" else (3,)
+            self.convs = nn.ModuleList([nn.Conv1d(d, ch, k, padding=k // 2) for k in ks])
+            dim = len(ks) * ch * L
+        elif kind == "bilstm":
+            self.convs = nn.ModuleList([nn.Conv1d(d, ch, k, padding=k // 2) for k in (1, 3, 5, 7)])
+            self.lstm = nn.LSTM(4 * ch, hid // 2, batch_first=True, bidirectional=True)
+            dim = hid * L
+        else:
+            self.inp = nn.Linear(d, dm)
+            self.pos = nn.Parameter(torch.randn(1, L, dm) * 0.02)
+            self.gnn = nn.ModuleList([GATLayer(dm, heads) for _ in range(layers)])
+            ix = torch.arange(L)
+            pm = (ix[:, None] - ix[None, :]).abs() <= window          # cạnh dọc chuỗi peptide
+            if kind == "gat":
+                N = L + (1 if mode == "pseudo" else 0)
+                m = torch.zeros(N, N, dtype=torch.bool)
+                m[:L, :L] = pm
+                if mode == "pseudo":
+                    m[L, :] = True
+                    m[:, L] = True                                    # nút allele nối với tất cả
+                    self.ae = nn.Embedding(21, d)
+                    self.ag = nn.Sequential(nn.Linear(34 * d, dm), nn.ReLU())
+            else:
+                N = L + 34
+                m = torch.zeros(N, N, dtype=torch.bool)
+                m[:L, :L] = pm
+                m[L:, L:] = True
+                cm = contact if contact is not None else torch.ones(L, 34, dtype=torch.bool)
+                m[:L, L:] = cm
+                m[L:, :L] = cm.T
+                self.ae = nn.Embedding(21, dm)
+                self.apos = nn.Parameter(torch.randn(1, 34, dm) * 0.02)
+                self.ntype = nn.Parameter(torch.randn(2, dm) * 0.02)
+            self.register_buffer("gmask", m)
+            dim = dm * L
+
+        if not self.inner:
+            if mode == "pseudo":
+                self.ae2 = nn.Embedding(21, d)
+                self.ah = nn.Sequential(nn.Linear(34 * d, 64), nn.ReLU())
+                dim += 64
+            elif mode == "id":
+                self.ae2 = nn.Embedding(n_ids, 32)
+                dim += 32
+        self.head = nn.Sequential(nn.Linear(dim, hid), nn.ReLU(), nn.Dropout(0.2), nn.Linear(hid, 1))
+
+    def _body(self, x, A):
+        if self.kind in ("cnn", "mcnn", "bilstm"):
+            h = torch.cat([torch.relu(c(x.transpose(1, 2))) for c in self.convs], 1)
+            return self.lstm(h.transpose(1, 2))[0].flatten(1) if self.kind == "bilstm" else h.flatten(1)
+        h = self.inp(x) + self.pos                                    # (B,9,dm)
+        if self.kind == "gat":
+            if self.mode == "pseudo":
+                h = torch.cat([h, self.ag(self.ae(A.long()).flatten(1)).unsqueeze(1)], 1)
+        else:
+            g = self.ae(A.long()) + self.apos                         # (B,34,dm)
+            h = torch.cat([h + self.ntype[0], g + self.ntype[1]], 1)
+        for layer in self.gnn:
+            h = layer(h, self.gmask)
+        return h[:, :L].flatten(1)
+
+    def forward(self, X, A, aid):
+        x = self.pe(X) if self.H else self.pe(X.long())
+        h = self._body(x, A)
+        if not self.inner:
+            if self.mode == "pseudo":
+                h = torch.cat([h, self.ah(self.ae2(A.long()).flatten(1))], 1)
+            elif self.mode == "id":
+                h = torch.cat([h, self.ae2(aid)], 1)
+        return self.head(h).squeeze(1)
+
+    def groove_attention(self, X, A):
+        """hgat: attention (B, 9, 34) từ mỗi vị trí peptide tới các residue rãnh, lớp cuối, trung bình các head."""
+        assert self.kind == "hgat"
+        for layer in self.gnn:
+            layer.keep = True
+        self.eval()
+        with torch.no_grad():
+            self(X, A, torch.zeros(len(A), dtype=torch.long, device=A.device))
+        a = self.gnn[-1].attn.mean(1)[:, :L, L:]
+        for layer in self.gnn:
+            layer.keep, layer.attn = False, None
+        return a
+
+
+class MLP(nn.Module):
+    def __init__(self, n):
+        super().__init__()
+        self.f = nn.Sequential(nn.Linear(n, 256), nn.ReLU(), nn.Dropout(0.2),
+                               nn.Linear(256, 64), nn.ReLU(), nn.Linear(64, 1))
+
+    def forward(self, X):
+        return self.f(X).squeeze(1)

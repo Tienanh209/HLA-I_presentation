@@ -8,8 +8,13 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
 - TODO: chốt benchmark so sánh (NetMHCpan-4.1, MHCflurry 2.0, ...) và cách chia train/valid/test.
 
 ## Data pipeline
-1. TODO: nguồn data chưa chốt. Khi chốt thì thêm `scripts/download_data.sh` (tải về `data/raw/`).
-2. `scripts/prepare_data.py`: raw → `data/processed/<ds>/` (parquet) + `splits/<mode>.json`.
+1. Data đã thu thập bằng pipeline đóng băng `scripts/data_pipeline/` (xem README ở đó), đầu ra nằm trong `datasets/` trên Drive
+   (`datasets/final`: 37 allele, 20.439 dương; `datasets/final_v1_15alleles`: bản cũ 15 allele, không dùng cho Stage 1).
+   **NEG_RATIO = 20** decoy mỗi loại (N1/N2/N3) trên mỗi dương (chance AUPRC ≈ 0.048); đối chiếu với công cụ đã công bố làm sau.
+   Bản dựng đầu dùng 10 (628.709 hàng): `s4_build.py` tự lưu thành `datasets/final/dataset_neg10.csv.gz`; kết quả cũ trong `results/runs/stage1*` thuộc bản 1:10, không trộn với kết quả 1:20 (dùng `run_name` mới).
+   Dựng lại bằng data.ipynb mục 1c (chỉ chạy `s4_build.py`). Số hàng bản 1:20 sẽ có sau khi dựng (dự kiến khoảng 1,25 triệu).
+   `scripts/stage_raw_data.py` (data.ipynb) copy `dataset.csv.gz`, `hla_prot.fasta`, `panel_allele_table.csv` vào `data/raw/hla9mer_s2/`. Không có `download_data.sh`.
+2. `scripts/prepare_data.py --datasets hla9mer_s2`: raw → `data/processed/hla9mer_s2/` (`dataset.parquet`, fasta, panel, `splits/default.json`).
    Thống kê → `results/data_inventory/<ds>_stats.json`.
 3. Đọc `results/data_inventory/*` để biết data (số mẫu, số allele, phân bố độ dài, tỉ lệ dương/âm); không mở `data/`.
 
@@ -27,17 +32,24 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
 
 ## Cấu trúc
 - `src/`: utils.py (đường dẫn project, log, seed, checkpoint, git hash, `load_secret`, metric nhị phân: AUROC/AUPR/F1)
-  - TODO: data.py (đọc parquet, DataLoader), model.py
-- `scripts/`: prepare_data.py (khung, còn TODO đọc raw), copy_data.sh (data/processed → /content/data), plot.py (metrics.csv → figures/)
-  - TODO: train.py
-- `configs/*.yaml`, `data_sample/` (data giả, cùng cấu trúc data thật, dùng cho smoke test ở local)
+  - `src/hla/`: lớp thí nghiệm Stage 1: settings.py (Config, mọi tham số), data.py (đọc parquet, pool, pseudosequence), features.py, plm.py
+    (ESM-2 150M/650M, ESM C 300M/600M, ProtBert, ProtT5), nets.py (CNN, mCNN, BiLSTM, GAT, HGAT, MLP), models.py (cú pháp tên mô hình
+    `<kind>[:opt][!free|!reliant][#plm][@neg]`), experiments.py (A B C D E F G H), loao.py (L), metrics.py, results.py, summary.py, runner.py
+- `scripts/`: prepare_data.py, copy_data.sh (data/processed → /content/data), plot.py (metrics.csv dạng đường cong → figures/; metrics.csv
+  của Stage 1 là bảng kết quả theo thí nghiệm nên plot.py bỏ qua), train.py (`--smoke_test`, `--plan`, `--run A B C E L`, `--set key=value`),
+  data_pipeline/ (pipeline thu thập đóng băng, không dùng khi train)
+- Kết quả: `results/<run>/{train.log, metrics.csv, summary.csv, gap_reliant_vs_free.csv, loao_*.csv, anchor_seed*.csv, attn_map_seed*.csv}`
+- `configs/*.yaml`, `data_sample/` (data giả, cùng cấu trúc data thật: `make_sample.py` → `raw/sample/`, `prepare_data.py` → `processed/sample/`; đã commit)
 - Mọi đường dẫn tương đối được tính từ thư mục project (`src.utils.project_path`).
 
 ## Quy tắc
 1. Code chạy trên Colab qua `notebooks/data.ipynb` / `notebooks/train.ipynb`, do người dùng bấm chạy. Claude không chạy được GPU: khi cần chạy thì nói rõ **notebook nào, cell nào, tham số gì** (ví dụ: train.ipynb cell 4, `DATASET='...'`, `EXTRA='--max_steps 2000'`).
 2. Trước khi nhờ người dùng chạy: test ở local bằng
    `~/.venvs/HLA-I_presentation/bin/python scripts/train.py --smoke_test`
-   (venv nằm ngoài Drive; Mac Intel nên dùng torch 2.2.2 CPU + numpy<2, chỉ ở local).
+   (venv nằm ngoài Drive; Mac Intel nên dùng torch 2.2.2 CPU + numpy<2, chỉ ở local; bộ đã kiểm: numpy==1.26.4, pyarrow==17.0.0,
+   scikit-learn==1.5.2, scipy==1.13.1, pandas 3.0.6. Cài `scikit-learn`/`pyarrow` không ghim sẽ kéo numpy 2 và làm hỏng torch.)
+   Smoke test chạy lại từ đầu (xoá `results/smoke_test/`), dùng embedding giả ghi ở `results/smoke_test/emb_cache`, và **thất bại**
+   (exit 1) nếu bất kỳ mô hình nào bị bỏ vì lỗi. Chạy thật cũng in danh sách việc bị bỏ ở cuối `train.log`.
    Đổi định dạng data thì sửa `data_sample/make_sample.py`, chạy nó rồi chạy lại lệnh prepare trong `data_sample/README.md`.
 3. Logic đặt trong `.py`, không đặt trong notebook. Notebook chỉ gọi script.
 4. Không đọc, không liệt kê sâu thư mục `data/`: Drive đang stream, đọc sẽ kéo data về máy. Chỉ dùng `data_sample/`.
