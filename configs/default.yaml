@@ -1,0 +1,19 @@
+# Cấu hình mặc định (khung; điền thêm khi có data và model)
+seed: 42
+
+data:
+  dataset: TODO          # tên bộ data, ứng với thư mục con trong data_dir
+  split_mode: random     # random | ... (splits/<mode>.json)
+  max_len: 15            # độ dài peptide tối đa (HLA-I thường 8-14 aa)
+  num_workers: 2
+
+model: {}                # TODO: tham số model
+
+train:
+  epochs: 50
+  batch_size: 256
+  lr: 0.001
+  weight_decay: 0.0001
+  ckpt_every_steps: 500   # checkpoint mỗi N step (ngoài checkpoint cuối epoch)
+  log_every_steps: 50
+  threshold: 0.5          # ngưỡng sigmoid khi tính F1

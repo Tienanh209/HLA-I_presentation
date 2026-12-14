@@ -1,0 +1,10 @@
+data/
+results/
+figures/
+.secrets/
+*.pt
+*.ckpt
+.ipynb_checkpoints/
+__pycache__/
+.venv/
+.DS_Store

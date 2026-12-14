@@ -1,0 +1,6 @@
+# torch đã có sẵn trên Colab; ở local cài riêng bản CPU (xem CLAUDE.md)
+numpy
+pandas
+pyarrow
+pyyaml
+matplotlib
