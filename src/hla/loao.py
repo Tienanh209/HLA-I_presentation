@@ -25,10 +25,11 @@ from .results import ResultStore
 
 
 def loao_model_names(S):
-    """Mô hình của L: cfg.loao_models, hoặc (mặc định) main trên PLM chính ở ba chế độ allele free / id / reliant."""
+    """Mô hình của L: cfg.loao_models, hoặc (mặc định) main ở ba chế độ allele free / id / reliant, trên đầu vào của main."""
     if S.cfg.loao_models:
         return list(S.cfg.loao_models)
-    return [f"plm:{S.cfg.main}!{m}#{S.main_plm}" for m in ("free", "id", "reliant")]
+    M = S.cfg.main
+    return [f"plm:{M}!{m}#{S.main_plm}" if S.cfg.main_input == "plm" else f"{M}!{m}" for m in ("free", "id", "reliant")]
 
 
 def panel_info(cfg, log):

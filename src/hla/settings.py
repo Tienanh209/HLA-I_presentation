@@ -45,12 +45,11 @@ class Config:
 
     # ---- kiến trúc ----
     archs: list = field(default_factory=lambda: ["cnn", "mcnn", "convnext", "convnextv2", "bilstm", "gat", "gatv2"])   # classifier của C
-    c_on_plm: bool = True                # True: mọi classifier của C chạy trên PLM chính (plm:<arch>#<plm chính>).
-                                         # False: chạy trên one-hot, rồi hai classifier tốt nhất chạy lại trên PLM
-    c_plm_archs: list | None = None      # chỉ khi c_on_plm=False; None = hai classifier reliant tốt nhất ở C
+    c_plm_archs: list | None = None      # C: chạy lại thêm các classifier này trên PLM chính (khi main_input=onehot); None = không
     b_arch: str = "main"                 # classifier của B: "main" (= cfg.main), tên kiến trúc, hoặc "mlp" (thiết kế cũ:
                                          # MLP với esmmean / esmpos / ohesmpos)
-    d_on_plm: bool = True                # D: main trên PLM chính (true) hay trên one-hot (false)
+    main_input: str = "onehot"           # đầu vào của main ở C, D, E, F, G, H, L, T: "onehot" hoặc "plm" (= PLM chính `plm`).
+                                         # A và B luôn so sánh đầu vào theo thiết kế riêng của chúng
     e_archs: list | None = None          # E: kiến trúc so sánh free / id / reliant; None = [main]
     anchor_reps: int = 3                 # G: số lần đột biến ngẫu nhiên mỗi vị trí
     anchor_max_pos: int = 150            # G: tối đa số dương mỗi allele (chặn số peptide phải embed tạm)
@@ -70,7 +69,7 @@ class Config:
     contact_json: str | None = None      # tuỳ chọn cho hgat: {"matrix": 9 hàng x 34 cột, 0/1}
 
     # ---- LOAO (thí nghiệm L) ----
-    loao_models: list | None = None      # None = main trên PLM chính: free, id, reliant (plm:<main>!<mode>#<plm>)
+    loao_models: list | None = None      # None = main ở free, id, reliant (đầu vào theo main_input)
     loao_alleles: list | None = None
     loao_min_pos: int | None = None      # None = min_per_allele_test
     panel_table: str | None = None       # panel_allele_table.csv; None = <data_dir>/<dataset>/panel_allele_table.csv
@@ -118,6 +117,7 @@ class Config:
         assert not bad, f"thí nghiệm lạ {bad}; hợp lệ: {ALL_EXPERIMENTS}"
         assert self.train_neg in ("N1", "N2", "N3"), f"train_neg lạ: {self.train_neg}"
         assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2"), f"main lạ: {self.main}"
+        assert self.main_input in ("onehot", "plm"), f"main_input lạ: {self.main_input}"
         assert self.dmodel % self.heads == 0, "dmodel phải chia hết cho heads"
         from .models import HP_KEYS
         bad = [k for k in self.tune_grid if k not in HP_KEYS]

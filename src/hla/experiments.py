@@ -9,8 +9,9 @@ là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat, hgat
   B  Encoder peptide nào tốt nhất: cố định classifier (mặc định main), đổi encoder
        (one-hot, BLOSUM, ProtBert, ProtT5, ESM-2 150M/650M, ESM C 300M/600M; embedding từng vị trí).
        b_arch=mlp quay về thiết kế cũ (MLP; mean / từng vị trí / one-hot + từng vị trí).
-  C  Classifier nào, cùng đầu vào PLM chính: cnn, mcnn, convnext, convnextv2, bilstm, gat, gatv2
-       (c_on_plm=false: chạy trên one-hot rồi hai classifier tốt nhất chạy lại trên PLM; hgat, hgatv2 thêm qua archs).
+  C  Classifier nào: cnn, mcnn, convnext, convnextv2, bilstm, gat, gatv2 (hgat, hgatv2 thêm qua archs), trên đầu vào của
+       main (main_input = onehot | plm); c_plm_archs chạy lại thêm vài classifier trên PLM chính.
+  D..H, L, T dùng main với main_input như C (mặc định one-hot: không cần cache PLM, nhanh hơn nhiều).
 
   D  Ma trận decoy N1/N2/N3 (huấn luyện x kiểm tra)
   E  Mã hoá allele none / id / pseudo, từng allele, và allele holdout cố định
@@ -79,51 +80,33 @@ def jobs_B(S) -> Iterator[Job]:
             yield Job("B", f"plm:{arch}!{m}#{tag}", sp, neg)
 
 
-def top_archs(S, k=2):
-    """k classifier reliant tốt nhất ở C (one-hot), tính theo seed NHỎ NHẤT để mọi seed chọn giống nhau."""
-    R = S.store.frame()
-    if R.empty:
-        return []
-    c = R[(R.exp == "C") & (R.test_set == f"conv_test|{S.cfg.train_neg}")
-          & R.model.str.endswith("!reliant") & ~R.model.str.contains(":")]
-    if c.empty:
-        return []
-    c = c[c.seed == c.seed.min()]
-    best = {m.split("!")[0]: a for m, a in zip(c.model, c.auprc)}
-    return [a for a, _ in sorted(best.items(), key=lambda x: -x[1])[:k]]
-
-
 def jobs_C(S, dry=False) -> Iterator[Job]:
     sp, neg = _primary(S)
     for arch in S.cfg.archs:
         for m in FR:
             if arch.startswith("hgat") and m == "free":
                 continue                                   # hgat cần các nút rãnh HLA
-            nm = f"plm:{arch}!{m}#{S.main_plm}" if S.cfg.c_on_plm else f"{arch}!{m}"
-            yield Job("C", nm, sp, neg, True)
-    if S.cfg.c_on_plm:
-        return
-    top = S.cfg.c_plm_archs or ([] if dry else top_archs(S))
-    if dry and not S.cfg.c_plm_archs:
-        yield Job("C", "plm:<2 classifier reliant tốt nhất ở C>", sp, neg, True)
-    if not dry:
-        S.log(f"   classifier chạy lại trên PLM {S.main_plm}: {top}")
-    for arch in top:
-        for m in FR:
-            if arch.startswith("hgat") and m == "free":
-                continue
-            yield Job("C", f"plm:{arch}!{m}#{S.main_plm}", sp, neg, True)
+            yield Job("C", _model_name(S, arch, m), sp, neg, True)
+    if S.cfg.main_input == "onehot":                       # chạy lại một số classifier trên PLM chính (tuỳ chọn)
+        for arch in (S.cfg.c_plm_archs or []):
+            for m in FR:
+                if arch.startswith("hgat") and m == "free":
+                    continue
+                yield Job("C", f"plm:{arch}!{m}#{S.main_plm}", sp, neg, True)
 
 
 # ====================================================================== D..H, T
-def _main_name(S, amode, d_on_plm=True):
-    """Tên mô hình main ở một chế độ allele (free | id | reliant): trên PLM chính, hoặc one-hot khi d_on_plm=False."""
-    M = S.cfg.main
-    return f"plm:{M}!{amode}#{S.main_plm}" if d_on_plm else f"{M}!{amode}"
+def _model_name(S, arch, amode):
+    """Tên mô hình `arch` ở một chế độ allele (free | id | reliant), trên đầu vào của main (main_input)."""
+    return f"plm:{arch}!{amode}#{S.main_plm}" if S.cfg.main_input == "plm" else f"{arch}!{amode}"
+
+
+def _main_name(S, amode):
+    return _model_name(S, S.cfg.main, amode)
 
 
 def jobs_D(S) -> Iterator[Job]:
-    nm = _main_name(S, "reliant", S.cfg.d_on_plm)
+    nm = _main_name(S, "reliant")
     for trn in ("N1", "N2", "N3"):
         for tneg in ("N1", "N2", "N3"):
             yield Job("D", f"{nm}@{trn}", "conv_test", tneg)
@@ -134,21 +117,23 @@ def jobs_E(S) -> Iterator[Job]:
     tag = S.main_plm
     for a in (S.cfg.e_archs or [S.cfg.main]):
         for m in ("free", "id", "reliant"):
-            nm = f"plm:{a}!{m}#{tag}"
+            nm = _model_name(S, a, m)
             yield Job("E", nm, sp, neg, True)
             yield Job("E", nm, "allele_holdout", neg, True)      # bị bỏ nếu không có allele holdout
 
 
 def jobs_F(S) -> Iterator[Job]:
-    M, tag, neg = S.cfg.main, S.main_plm, S.cfg.train_neg
-    for nm in ("lr:onehot!reliant", f"{M}!reliant", f"plm:{M}!free#{tag}", f"plm:{M}!reliant#{tag}"):
+    M, neg = S.cfg.main, S.cfg.train_neg
+    names = ["lr:onehot!reliant"] + ([f"{M}!reliant"] if S.cfg.main_input == "plm" else []) \
+        + [_main_name(S, "free"), _main_name(S, "reliant")]
+    for nm in names:
         yield Job("F", nm, "temporal", neg, True)
         yield Job("F", nm, "conv_test", neg)
 
 
 def jobs_H(S) -> Iterator[Job]:
-    M, tag, neg = S.cfg.main, S.main_plm, S.cfg.train_neg
-    for nm in (f"{M}!reliant", f"plm:{M}!reliant#{tag}"):
+    M, neg = S.cfg.main, S.cfg.train_neg
+    for nm in dict.fromkeys([f"{M}!reliant", _main_name(S, "reliant")]):      # one-hot, và PLM nếu main_input=plm
         yield Job("H", nm, "conv_test", neg)
         yield Job("H", f"{nm}@S", "study_holdout", neg)
 
@@ -180,19 +165,18 @@ def jobs_T(S, dry=False) -> Iterator[Job]:
         S.log(f"   T: bỏ cấu hình dmodel không chia hết cho heads: {skipped}")
     base = _main_name(S, "reliant")
     for _, suffix in cfgs:
-        nm = base.replace("#" + S.main_plm, "#" + S.main_plm + suffix)
-        yield Job("T", nm, sp, neg)
+        yield Job("T", base + suffix, sp, neg)
 
 
 JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "T": jobs_T}
 TITLES = {
     "A": "A: ablation 2x2, đầu vào (aac | PLM chính) x classifier (LR | main); free và reliant",
     "B": "B: encoder peptide nào tốt nhất (cùng classifier, cùng số hàng; free và reliant)",
-    "C": "C: classifier nào (cùng đầu vào PLM chính nếu c_on_plm; free và reliant)",
+    "C": "C: classifier nào (đầu vào của main: main_input; free và reliant)",
     "D": "D: ma trận decoy (huấn luyện x kiểm tra), main",
     "E": "E: mã hoá allele (free / id / reliant) trên main, từng allele, và allele chưa từng thấy",
     "F": "F: dữ liệu công bố sau T",
-    "G": "G: tái khám phá anchor (đột biến từng vị trí), main trên PLM",
+    "G": "G: tái khám phá anchor (đột biến từng vị trí), main",
     "H": "H: rò rỉ theo nghiên cứu",
     "L": "L: leave-one-allele-out (main: free / id / reliant)",
     "T": "T: siêu tham số của main (từng tham số một; chọn theo AUPRC validation)",

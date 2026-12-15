@@ -13,3 +13,4 @@ cache_rows: 100000         # NEG_RATIO=20: gấp đôi mức 50000 của bản 1
 plm: esmc600m                # PLM chính (main = plm:gatv2#esmc600m); thang B = plm_list
 plm_list: [protbert, prott5, 150M, 650M, esmc300m, esmc600m]
 main: gatv2                  # classifier cho D, F, G, H
+main_input: onehot           # đầu vào của main ở C đến L, T (A và B vẫn so sánh PLM); plm = dùng PLM chính ở trên

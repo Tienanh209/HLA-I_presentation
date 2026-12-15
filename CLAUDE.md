@@ -39,8 +39,9 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
 - `scripts/`: prepare_data.py, copy_data.sh (data/processed → /content/data), plot.py (metrics.csv dạng đường cong → figures/; metrics.csv
   của Stage 1 là bảng kết quả theo thí nghiệm nên plot.py bỏ qua), train.py (`--smoke_test`, `--plan`, `--run A B C E L`, `--set key=value`),
   data_pipeline/ (pipeline thu thập đóng băng, không dùng khi train)
-- Thiết kế hiện tại: main = `plm:gatv2!reliant#esmc600m` (PLM chính `plm: esmc600m`, `main: gatv2` trong configs/default.yaml). A = bảng 2x2 (aac | PLM) x (LR | main);
-  B = encoder khác nhau với cùng classifier main; C = mọi classifier trên PLM chính; D = ma trận decoy (cần run riêng với `cache_negs=[N1,N2,N3]`);
+- Thiết kế hiện tại: main = GATv2 (`main: gatv2`); A và B so sánh đầu vào (PLM chính `plm: esmc600m`), còn C đến L, T dùng main trên one-hot (`main_input: onehot`; đặt `plm` để dùng PLM chính,
+  nhanh hơn nhiều khi không cần cache PLM). A = bảng 2x2 (aac | PLM) x (LR | main);
+  B = encoder khác nhau với cùng classifier main; C = mọi classifier trên đầu vào của main; D = ma trận decoy (cần run riêng với `cache_negs=[N1,N2,N3]`);
   E, L = free / id / reliant trên main (GATv2 có chế độ `!id`); F = tập temporal; G = anchor (đột biến, embed lại PLM); H = rò rỉ theo nghiên cứu;
   T = quét siêu tham số của main từng tham số một (`tune_grid`; chọn theo AUPRC validation, bảng `tables/tune_<main>.csv`).
   Siêu tham số riêng của một mô hình viết trong tên sau `~`: `plm:gatv2!reliant#esmc600m~layers=2,dmodel=128`.

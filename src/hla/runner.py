@@ -18,14 +18,15 @@ from .results import ResultStore
 from .settings import BIG_PLMS, Config
 from .summary import summarize
 
-PLM_EXPERIMENTS = {"A", "B", "C", "D", "E", "F", "G", "H", "L", "T"}      # main chạy trên PLM chính
+PLM_EXPERIMENTS = {"A", "B"}      # luôn dùng PLM; các thí nghiệm còn lại chỉ dùng PLM khi main_input=plm
 
 
 def apply_device_policy(cfg, gpu, log, plan=False):
     """Không có GPU thì DỪNG, trừ khi allow_cpu. Tránh chạy nhầm PLM giả hoặc nhỏ mà tưởng là 650M."""
     if cfg.plm is None:
         cfg.plm = "650M" if (gpu or not cfg.allow_cpu) else "fake"
-    if gpu or not (set(cfg.run) & PLM_EXPERIMENTS):
+    plm_exps = PLM_EXPERIMENTS | (set("CDEFGHLT") if cfg.main_input == "plm" else set())
+    if gpu or not (set(cfg.run) & plm_exps):
         return
     if plan:
         log("(không có GPU: chỉ in kế hoạch; chạy thật cần GPU)")
