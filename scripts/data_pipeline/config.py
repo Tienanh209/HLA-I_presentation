@@ -18,7 +18,8 @@ UA = {"User-Agent": "Mozilla/5.0 (s1156052 HLA-I presentation pipeline)"}
 
 # Cấu hình để dựng lại BẢN v1 (37 allele, 9-mer, đã có trong datasets/final): truyền make_cfg(**V1_OVERRIDES).
 V1_OVERRIDES = dict(VERSION="", LENGTHS=[9], TOP_K_ALLELES=41, MIN_POS_PER_ALLELE=500, MIN_STUDIES=5,
-                    MAX_TOP_STUDY_SHARE=0.8, NESTED_FILTER=False)
+                    MAX_TOP_STUDY_SHARE=0.8, NESTED_FILTER=False, N_TRAIN_PROTEINS=600, N_VAL_PROTEINS=200,
+                    N_TEST_PROTEINS=200, NEG_RATIO=20)
 
 CFG = dict(
     BASE=BASE_DEFAULT,
@@ -52,18 +53,18 @@ CFG = dict(
     MAX_POS_TIER=1,          # nhãn dương dùng tier <= giá trị này (1 = cellular MS; 2 = thêm MS khác)
     TOP_K_ALLELES=100,       # v2: trần số allele (mục tiêu 80-100). v1: 41 (còn 37 sau lọc).
     ALLELES=None,            # None = top-K theo số dương; hoặc danh sách chỉ định tay
-    MIN_POS_PER_ALLELE=200,  # TẠM THỜI: số dương tính trên CẢ các độ dài. s3 in bảng số allele theo ngưỡng; chốt sau khi đọc bảng đó
-    MIN_STUDIES=3,           # TẠM THỜI (v1: 5)
-    MAX_TOP_STUDY_SHARE=0.9,    # TẠM THỜI (v1: 0.8). Allele đơn allele (Sarkizova...) thường do MỘT nghiên cứu chiếm gần hết;
-                                # nới ngưỡng này thì giữ được chúng, đổi lại số dương của allele đó phụ thuộc một phòng thí nghiệm
+    MIN_POS_PER_ALLELE=100,  # v2, chốt 16/12/2026 sau khi đọc bảng [6.0] trên IEDB thật: số dương tính trên CẢ các độ dài
+    MIN_STUDIES=2,           # (v1: 5)
+    MAX_TOP_STUDY_SHARE=1.0,    # (v1: 0.8) 1.0 = không giới hạn: 82 allele đủ điều kiện; với 0.9 chỉ còn 55. Khoảng 27 allele có hơn 90%
+                                # số dương từ MỘT nghiên cứu: điểm của chúng phụ thuộc một phòng thí nghiệm, phải báo cáo riêng
     MIN_LIGANDS_PER_PROTEIN=10,  # protein phải có tối thiểu ngần này peptide dương mới vào pool.
                                  # SỐ PROTEIN mỗi tập được cố định, nên ngưỡng này quyết định lượng dữ liệu:
                                  # ngưỡng 3 ~13 ligand/protein, ngưỡng 10 ~22, ngưỡng 20 ~35.
     MAX_GROUP_FRAC=0.25,         # bỏ qua group lớn hơn tỉ lệ này của tập nhỏ nhất, để một họ
                                  # protein không chiếm trọn một tập (và kết quả không phụ thuộc seed)
-    N_TRAIN_PROTEINS=600,
-    N_VAL_PROTEINS=200,
-    N_TEST_PROTEINS=200,
+    N_TRAIN_PROTEINS=2000,   # v2 (v1: 600/200/200, bỏ khoảng 90% dữ liệu: pool có 7.065 protein, khoảng 250 nghìn dương)
+    N_VAL_PROTEINS=400,
+    N_TEST_PROTEINS=600,
     HOLDOUT_ALLELES=["HLA-B*27:05", "HLA-A*29:02", "HLA-B*44:03"],   # allele chưa từng thấy (E6):
                              # hai isolated + một twin (B*44:03, twin B*44:02 vẫn nằm trong train)
     N_HOLDOUT=3,
@@ -79,7 +80,8 @@ CFG = dict(
 
     # ------------------------- s4: dựng dataset --------------------- #
     NESTED_FILTER=True,      # v2: decoy không được là đoạn con / đoạn mẹ của ligand đã biết (cắt cụt ligand thường cũng là ligand)
-    NEG_RATIO=20,            # số decoy mỗi loại trên mỗi peptide dương (chốt 20; bản dựng đầu dùng 10, s4 tự lưu thành *_neg10.*)
+    NEG_RATIO=10,            # số decoy mỗi loại trên mỗi peptide dương. v2: 10 (chance AUPRC theo từng loại decoy 0.091) vì dương nhiều gấp 4;
+                             # v1: 20 (chance 0.048)
     SEED=20260101,
 
     # ------------------------- s8: hình ------------------------------ #
