@@ -56,6 +56,22 @@ def peptide_vector(kind, d, embed=None, tag=None):
     raise ValueError(f"biểu diễn lạ: {kind}")
 
 
+# Đầu vào THEO VỊ TRÍ (n, 9, 20) cho mạng khi không dùng PLM: tag đứng sau '#' trong tên mô hình, ví dụ gatv2!reliant#aac
+#   blosum  hàng BLOSUM62 của acid amin tại mỗi vị trí
+#   aac     thành phần acid amin của cả peptide, lặp lại ở mọi vị trí (mất thứ tự; nút chỉ khác nhau nhờ embedding vị trí)
+FEAT_TAGS = ("aac", "blosum")
+
+
+def position_features(tag, d):
+    P = np.clip(d.P, 0, 19)
+    if tag == "blosum":
+        return blosum()[P]
+    if tag == "aac":
+        comp = np.eye(20, dtype=np.float32)[P].mean(1)
+        return np.repeat(comp[:, None, :], L, axis=1).astype(np.float16)
+    raise ValueError(f"đầu vào theo vị trí lạ: {tag}")
+
+
 def feature_matrix(kind, d, use_allele, embed=None, tag=None):
     """Biểu diễn peptide, nối one-hot của pseudosequence 34 residue nếu use_allele."""
     pep = peptide_vector(kind, d, embed, tag)

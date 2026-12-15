@@ -33,8 +33,8 @@ class Config:
     min_per_allele_test: int = 50        # allele cần ít nhất ngần này dương trong tập test mới có dòng riêng
 
     # ---- PLM và cache ----
-    plm: str | None = None               # PLM chính (A, C, E). None = 650M
-    plm_list: list = field(default_factory=lambda: ["150M", "650M", "esmc300m", "esmc600m", "protbert", "prott5"])   # thang của B
+    plm: str | None = None               # PLM chính (A, C, D, E, F, H). None = 650M; thiết kế hiện tại: esmc600m
+    plm_list: list = field(default_factory=lambda: ["protbert", "prott5", "150M", "650M", "esmc300m", "esmc600m"])   # thang của B (cùng thứ tự bảng)
     allow_cpu: bool = False              # False: không có GPU thì DỪNG (không âm thầm hạ xuống PLM nhỏ)
     hf_cache: str = "/content/hf"        # trọng số PLM. PHẢI là ổ cục bộ: safetensors 2,6 GB đọc qua Drive bị hỏng
     emb_dir: str = "/content/emb_cache"  # embedding đã tính (ổ cục bộ cho nhanh)
@@ -44,9 +44,13 @@ class Config:
     cache_negs: list | None = None       # None = chỉ train_neg. D cần ["N1","N2","N3"]
 
     # ---- kiến trúc ----
-    archs: list = field(default_factory=lambda: ["cnn", "mcnn", "bilstm", "convnext", "convnextv2", "gat", "gatv2", "hgat", "hgatv2"])   # classifier của C
-    c_plm_archs: list | None = None      # None = hai classifier reliant tốt nhất ở C chạy lại trên PLM
-    main: str = "gat"                    # classifier dùng cho D, F, G, H
+    archs: list = field(default_factory=lambda: ["cnn", "mcnn", "convnext", "convnextv2", "bilstm", "gat", "gatv2"])   # classifier của C
+    c_on_plm: bool = True                # True: mọi classifier của C chạy trên PLM chính (plm:<arch>#<plm chính>).
+                                         # False: chạy trên one-hot, rồi hai classifier tốt nhất chạy lại trên PLM
+    c_plm_archs: list | None = None      # chỉ khi c_on_plm=False; None = hai classifier reliant tốt nhất ở C
+    b_arch: str = "main"                 # classifier của B: "main" (= cfg.main), tên kiến trúc, hoặc "mlp" (thiết kế cũ:
+                                         # MLP với esmmean / esmpos / ohesmpos)
+    main: str = "gatv2"                  # classifier dùng cho D, F, G, H
     heads: int = 4
     dmodel: int = 64
     gat_layers: int = 3

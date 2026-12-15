@@ -34,8 +34,8 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
 ## Cấu trúc
 - `src/`: utils.py (đường dẫn project, log, seed, checkpoint, git hash, `load_secret`, metric nhị phân: AUROC/AUPR/F1)
   - `src/hla/`: lớp thí nghiệm Stage 1: settings.py (Config, mọi tham số), data.py (đọc parquet, pool, pseudosequence), features.py, plm.py
-    (ESM-2 150M/650M, ESM C 300M/600M, ProtBert, ProtT5), nets.py (CNN, mCNN, BiLSTM, GAT, HGAT, MLP), models.py (cú pháp tên mô hình
-    `<kind>[:opt][!free|!reliant][#plm][@neg]`), experiments.py (A B C D E F G H), loao.py (L), metrics.py, results.py, summary.py, runner.py
+    (ESM-2 150M/650M, ESM C 300M/600M, ProtBert, ProtT5), nets.py (CNN, mCNN, BiLSTM, ConvNeXt, ConvNeXt V2, GAT, GATv2, HGAT, HGATv2, MLP), models.py (cú pháp tên mô hình
+    `<kind>[:opt][!free|!reliant][#plm][@neg]`; mạng thuần nhận thêm `#aac`/`#blosum` = đầu vào theo vị trí không PLM), experiments.py (A B C D E F G H), loao.py (L), metrics.py, results.py, summary.py, runner.py
 - `scripts/`: prepare_data.py, copy_data.sh (data/processed → /content/data), plot.py (metrics.csv dạng đường cong → figures/; metrics.csv
   của Stage 1 là bảng kết quả theo thí nghiệm nên plot.py bỏ qua), train.py (`--smoke_test`, `--plan`, `--run A B C E L`, `--set key=value`),
   data_pipeline/ (pipeline thu thập đóng băng, không dùng khi train)

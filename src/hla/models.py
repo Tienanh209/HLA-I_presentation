@@ -6,6 +6,7 @@ Cú pháp tên:   <kind>[:opt][!free|!reliant][#plm][@train_neg]
   cnn!reliant           CNN + pseudosequence
   cnn:id                CNN + embedding theo ID allele   (cũng cnn:none, cnn:pseudo)
   plm:mcnn!reliant#650M mCNN trên embedding ESM-2 650M + pseudosequence
+  gatv2!reliant#blosum  GATv2 trên BLOSUM62 từng vị trí (#aac: thành phần acid amin lặp ở mọi vị trí)
   mlp:esmpos!free#150M  MLP trên ESM-2 150M theo vị trí, không allele
   mlp:blosum!reliant    MLP trên BLOSUM + one-hot pseudosequence
   lr:onehot!free        hồi quy logistic trên one-hot
@@ -27,7 +28,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 
 from .data import L
-from .features import NEEDS_PLM, feature_matrix
+from .features import FEAT_TAGS, NEEDS_PLM, feature_matrix, position_features
 from .metrics import evaluate, threshold_p90
 from .nets import MLP, NET_KINDS, PeptideNet
 from .plm import PLMStore
@@ -53,7 +54,8 @@ class Spec:
         if amode not in ("", "free", "reliant"):
             raise ValueError(f"hậu tố allele lạ: !{amode} (trong {name})")
         if kind in NET_KINDS:
-            plm = ""
+            if plm and plm not in FEAT_TAGS:
+                raise ValueError(f"mạng thuần chỉ nhận #aac hoặc #blosum, muốn PLM hãy dùng plm:{kind}#{plm} (trong {name})")
             if opt and opt not in ("none", "id", "pseudo"):
                 raise ValueError(f"mode allele lạ: :{opt} (trong {name})")
         elif kind == "plm":
@@ -134,7 +136,10 @@ class Session:
                           cnx_blocks=c.cnx_blocks, cnx_kernel=c.cnx_kernel)
 
     def _ins(self, d, tag=None):
-        P = torch.tensor(self.plm.embed(d.pep, tag)) if tag else torch.tensor(d.P)
+        if tag in FEAT_TAGS:
+            P = torch.tensor(position_features(tag, d))
+        else:
+            P = torch.tensor(self.plm.embed(d.pep, tag)) if tag else torch.tensor(d.P)
         return P, torch.tensor(d.A), torch.tensor(d.aid)
 
     def predict(self, model, ins):
@@ -191,12 +196,13 @@ class Session:
             TR, VA = self.data.train_val(sp.neg, self.seed)
         tag = sp.plm or None
 
-        if sp.kind in NET_KINDS:
+        if sp.kind in NET_KINDS and not tag:
             net = self.fit(self.make_net(sp.kind, 0, sp.net_mode), self._ins(TR), TR.y, self._ins(VA), VA.y)
             score = lambda d, m=net: self.predict(m, self._ins(d))
-        elif sp.kind == "plm":
+        elif sp.kind == "plm" or sp.kind in NET_KINDS:        # đầu vào theo vị trí: embedding PLM, hoặc #aac / #blosum
+            arch = sp.opt if sp.kind == "plm" else sp.kind
             Et, Ev = self._ins(TR, tag), self._ins(VA, tag)
-            net = self.fit(self.make_net(sp.opt, Et[0].shape[-1], sp.net_mode), Et, TR.y, Ev, VA.y)
+            net = self.fit(self.make_net(arch, Et[0].shape[-1], sp.net_mode), Et, TR.y, Ev, VA.y)
             del Et, Ev
             score = lambda d, m=net, t=tag: self.predict(m, self._ins(d, t))
         elif sp.kind == "mlp":

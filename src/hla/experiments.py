@@ -4,11 +4,13 @@
 Mọi mô hình trong A, B, C chạy HAI phiên bản (hậu tố !free / !reliant): cột chênh (reliant - free)
 là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat, hgatv2 chỉ có !reliant (cần các nút của rãnh HLA).
 
-  A  Ablation: baseline đi lên từ đâu, mỗi bước thêm MỘT thứ.
-       aac+LR -> onehot+LR -> onehot+MLP -> CNN -> PLM+CNN -> PLM+GAT
-  B  Biểu diễn peptide nào tốt nhất: cố định MLP, đổi biểu diễn
-       (onehot, BLOSUM, AAC+DPC; mean / từng vị trí / onehot+từng vị trí của mỗi PLM).
-  C  Classifier nào: cnn, mcnn, bilstm, convnext, convnextv2, gat, gatv2, hgat, hgatv2 (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
+  A  Ablation 2x2: đầu vào (aac | PLM chính) x classifier (LR | main).
+       aac+LR, PLM+LR, aac+main, PLM+main (main = plm:<main>#<PLM chính>)
+  B  Encoder peptide nào tốt nhất: cố định classifier (mặc định main), đổi encoder
+       (one-hot, BLOSUM, ProtBert, ProtT5, ESM-2 150M/650M, ESM C 300M/600M; embedding từng vị trí).
+       b_arch=mlp quay về thiết kế cũ (MLP; mean / từng vị trí / one-hot + từng vị trí).
+  C  Classifier nào, cùng đầu vào PLM chính: cnn, mcnn, convnext, convnextv2, bilstm, gat, gatv2
+       (c_on_plm=false: chạy trên one-hot rồi hai classifier tốt nhất chạy lại trên PLM; hgat, hgatv2 thêm qua archs).
 
   D  Ma trận decoy N1/N2/N3 (huấn luyện x kiểm tra)
   E  Mã hoá allele none / id / pseudo, từng allele, và allele holdout cố định
@@ -45,27 +47,35 @@ def _primary(S):
 
 # ====================================================================== A, B, C
 def jobs_A(S) -> Iterator[Job]:
+    """Bảng 2x2: đầu vào (aac | PLM chính) x classifier (LR | main). Ô cuối là mô hình main."""
     sp, neg = _primary(S)
-    tag = S.main_plm
+    tag, M = S.main_plm, S.cfg.main
     for m in FR:
-        for nm in ("lr:aac",        # chỉ thành phần acid amin (mất vị trí)
-                   "lr:onehot",     # + vị trí, vẫn tuyến tính
-                   "mlp:onehot",    # + phi tuyến
-                   "cnn"):          # + motif cục bộ chia sẻ trọng số
-            yield Job("A", f"{nm}!{m}", sp, neg)
-        for arch in ("cnn", "gat"):   # + PLM thay cho one-hot, rồi + attention giữa các vị trí (gat thay mcnn)
-            yield Job("A", f"plm:{arch}!{m}#{tag}", sp, neg)
+        yield Job("A", f"lr:aac!{m}", sp, neg)                # aac + LR: chỉ thành phần acid amin
+        yield Job("A", f"lr:esmpos!{m}#{tag}", sp, neg)       # PLM + LR: embedding từng vị trí, vẫn tuyến tính
+        yield Job("A", f"{M}!{m}#aac", sp, neg)               # aac + main: cùng mạng main nhưng đầu vào là aac
+        yield Job("A", f"plm:{M}!{m}#{tag}", sp, neg)         # PLM + main (main)
 
 
 def jobs_B(S) -> Iterator[Job]:
+    """Encoder peptide nào tốt nhất: cùng classifier (mặc định main), đổi encoder."""
     sp, neg = _primary(S)
+    arch = S.cfg.b_arch if S.cfg.b_arch != "main" else S.cfg.main
+    if arch == "mlp":                                          # thiết kế cũ
+        for m in FR:
+            for ft in ("onehot", "blosum", "aacdpc"):
+                yield Job("B", f"mlp:{ft}!{m}", sp, neg)
+        for tag in S.cfg.plm_list:
+            for ft in ("esmmean", "esmpos", "ohesmpos"):
+                for m in FR:
+                    yield Job("B", f"mlp:{ft}!{m}#{tag}", sp, neg)
+        return
     for m in FR:
-        for ft in ("onehot", "blosum", "aacdpc"):
-            yield Job("B", f"mlp:{ft}!{m}", sp, neg)
+        yield Job("B", f"{arch}!{m}", sp, neg)                 # one-hot (embedding học được cho 20 acid amin)
+        yield Job("B", f"{arch}!{m}#blosum", sp, neg)
     for tag in S.cfg.plm_list:
-        for ft in ("esmmean", "esmpos", "ohesmpos"):
-            for m in FR:
-                yield Job("B", f"mlp:{ft}!{m}#{tag}", sp, neg)
+        for m in FR:
+            yield Job("B", f"plm:{arch}!{m}#{tag}", sp, neg)
 
 
 def top_archs(S, k=2):
@@ -88,7 +98,10 @@ def jobs_C(S, dry=False) -> Iterator[Job]:
         for m in FR:
             if arch.startswith("hgat") and m == "free":
                 continue                                   # hgat cần các nút rãnh HLA
-            yield Job("C", f"{arch}!{m}", sp, neg, True)
+            nm = f"plm:{arch}!{m}#{S.main_plm}" if S.cfg.c_on_plm else f"{arch}!{m}"
+            yield Job("C", nm, sp, neg, True)
+    if S.cfg.c_on_plm:
+        return
     top = S.cfg.c_plm_archs or ([] if dry else top_archs(S))
     if dry and not S.cfg.c_plm_archs:
         yield Job("C", "plm:<2 classifier reliant tốt nhất ở C>", sp, neg, True)
@@ -136,9 +149,9 @@ def jobs_H(S) -> Iterator[Job]:
 
 JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H}
 TITLES = {
-    "A": "A: ablation, baseline đi lên từ đâu (mỗi bước thêm MỘT thứ; free và reliant)",
-    "B": "B: biểu diễn peptide nào tốt nhất (cùng MLP, cùng số hàng; free và reliant)",
-    "C": "C: classifier nào (one-hot, rồi PLM chính cho hai classifier tốt nhất)",
+    "A": "A: ablation 2x2, đầu vào (aac | PLM chính) x classifier (LR | main); free và reliant",
+    "B": "B: encoder peptide nào tốt nhất (cùng classifier, cùng số hàng; free và reliant)",
+    "C": "C: classifier nào (cùng đầu vào PLM chính nếu c_on_plm; free và reliant)",
     "D": "D: ma trận decoy (huấn luyện x kiểm tra)",
     "E": "E: mã hoá allele (none / id / pseudo), từng allele, và allele chưa từng thấy",
     "F": "F: dữ liệu công bố sau T",
