@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Bảng kết quả cho slide: Accuracy, Precision, Recall, AUC, AUPRC (trung bình ± sd qua seed) theo từng thí nghiệm.
 
-  python scripts/slide_tables.py results/<run> [--out results/<run>/slides]
+  python scripts/slide_tables.py results/<run> [results/<run2> ...] [--out results/<run>/slides]
 
-Đọc results/<run>/metrics.csv (và loao_rows.csv nếu có). Ghi slide_metrics.csv (số) và slide_metrics.xlsx (mỗi thí nghiệm một sheet,
+Đọc results/<run>/metrics.csv (nhiều run thì gộp lại; loao_rows.csv lấy ở run đầu). Ghi slide_metrics.csv (số) và slide_metrics.xlsx (mỗi thí nghiệm một sheet,
 dạng "0.865 ± 0.004"; cần openpyxl, không có thì chỉ ghi CSV).
 
 Cách tính (nhớ nói trên slide):
@@ -13,6 +13,8 @@ Cách tính (nhớ nói trên slide):
   - Accuracy được suy ra từ precision, recall, n_pos, n_neg của chính hàng đó:
         TP = recall * n_pos;  FP = TP * (1 - precision) / precision;  TN = n_neg - FP;  accuracy = (TP + TN) / (n_pos + n_neg).
     Tập test có ~20 decoy mỗi dương (tỉ lệ 1:20), nên accuracy luôn cao (mô hình toàn "âm" đã đạt ~95%): đọc kèm cột chance.
+  - Nếu trên validation không có ngưỡng nào đạt precision 0,9 (mô hình yếu), precision, recall, accuracy để trống ("n/a");
+    "(k/3)" nghĩa là chỉ k trên 3 seed có ngưỡng. Cột train_neg là loại decoy dùng để huấn luyện (khác nhau ở D).
   - L (leave-one-allele-out) chỉ có AUC và AUPRC (không lưu ngưỡng).
 """
 import argparse
@@ -51,28 +53,30 @@ def allele_mode(model):
 def aggregate(d):
     d = d[~d.test_set.str.contains(":")]                      # bỏ các hàng theo từng allele
     d = d[d.model != "chance"]
-    g = d.groupby(["exp", "model", "test_set"], sort=False)
-    agg = {"seeds": ("seed", "nunique"), "n_pos": ("n_pos", "mean"), "n_neg": ("n_neg", "mean"),
+    g = d.groupby(["exp", "model", "train_neg", "test_set"], sort=False)
+    agg = {"seeds": ("seed", "nunique"), "thr_seeds": ("precision", "count"), "n_pos": ("n_pos", "mean"), "n_neg": ("n_neg", "mean"),
            "chance_auprc": ("chance_auprc", "mean")}
     for k, _ in METRICS:
         agg[k] = (k, "mean")
         agg[k + "_sd"] = (k, "std")
     T = g.agg(**agg).reset_index()
-    T.insert(2, "allele", T.model.map(allele_mode))
+    T.insert(3, "allele", T.model.map(allele_mode))
     T["test_set"] = T.test_set.str.replace("|", " | ", regex=False)
     return T
 
 
-def fmt(m, s):
+def fmt(m, s, k=None, n=None):
     if pd.isna(m):
-        return ""
-    return f"{m:.3f}" if pd.isna(s) else f"{m:.3f} ± {s:.3f}"
+        return "n/a"
+    out = f"{m:.3f}" if pd.isna(s) else f"{m:.3f} ± {s:.3f}"
+    return out + (f" ({k}/{n})" if k is not None and k < n else "")
 
 
 def pretty(T):
-    P = T[["exp", "model", "allele", "test_set", "seeds"]].copy()
+    P = T[["exp", "model", "train_neg", "allele", "test_set", "seeds"]].copy()
     for k, name in METRICS:
-        P[name] = [fmt(m, s) for m, s in zip(T[k], T[k + "_sd"])]
+        thr = k in ("accuracy", "precision", "recall")
+        P[name] = [fmt(m, s, ts if thr else None, n) for m, s, ts, n in zip(T[k], T[k + "_sd"], T.thr_seeds, T.seeds)]
     P["chance"] = T.chance_auprc.round(3)
     return P
 
@@ -89,16 +93,16 @@ def loao_table(path):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("run_dir")
+    p.add_argument("run_dir", nargs="+")
     p.add_argument("--out")
     a = p.parse_args()
-    out = a.out or os.path.join(a.run_dir, "slides")
+    out = a.out or os.path.join(a.run_dir[0], "slides")
     os.makedirs(out, exist_ok=True)
-    d = derive(pd.read_csv(os.path.join(a.run_dir, "metrics.csv")))
+    d = derive(pd.concat([pd.read_csv(os.path.join(r, "metrics.csv")) for r in a.run_dir], ignore_index=True))
     T = aggregate(d)
     T.round(4).to_csv(os.path.join(out, "slide_metrics.csv"), index=False)
     P = pretty(T)
-    L = loao_table(os.path.join(a.run_dir, "loao_rows.csv"))
+    L = loao_table(os.path.join(a.run_dir[0], "loao_rows.csv"))
     print(f"{len(T)} dòng -> {out}/slide_metrics.csv")
     try:
         with pd.ExcelWriter(os.path.join(out, "slide_metrics.xlsx")) as w:
