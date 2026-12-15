@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9-mer HLA-I presentation prediction</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d1117;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#1F2933}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center center;background:#fff;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.slide{position:absolute;inset:0;padding:72px 112px 150px;background:#fff;opacity:0;visibility:hidden;transition:opacity .25s ease}
+.slide.active{opacity:1;visibility:visible}
+p,h1,h2,h3{margin:0}
+
+/* shared */
+.t{font-size:52px;font-weight:700;color:#003366;margin:0 0 14px;width:1560px;line-height:1.1}
+.rule{border:0;border-top:4px solid #0055A4;margin:0 0 26px}
+.foot{position:absolute;top:1008px;font-size:24px;color:#8A95A1}
+.foot.l{left:112px;width:1300px}
+.foot.r{left:1608px;width:200px;text-align:right}
+.logo{position:absolute;left:1752px;top:64px;width:64px;height:64px}
+
+/* title */
+.rbar{position:absolute;left:1560px;top:0;width:360px;height:1080px;background:#003366}
+.ttl{font-size:88px;font-weight:700;color:#003366;margin:240px 0 0;width:1300px;line-height:1.08}
+.sub{font-size:36px;font-weight:700;color:#0055A4;margin:44px 0 0;width:1300px;line-height:1.25}
+.who{font-size:34px;font-weight:700;color:#003366;margin:70px 0 0}
+.who2{font-size:34px;color:#1F2933;margin:12px 0 0}
+.aff{font-size:26px;color:#5A6672;margin:40px 0 0;line-height:1.5}
+
+/* divider */
+.div .bar{position:absolute;left:0;top:0;width:48px;height:1080px;background:#003366}
+.dt{font-size:92px;font-weight:700;color:#003366;margin:330px 0 0;width:1500px;line-height:1.1}
+.drule{border:0;border-top:6px solid #0055A4;margin:30px 0;width:360px}
+.dsub{font-size:36px;color:#333;width:1400px}
+
+/* outline */
+.outl{display:flex;flex-direction:column;gap:46px;margin-top:40px}
+.orow{display:flex;gap:44px;align-items:center}
+.onum{width:150px;height:150px;border-radius:26px;display:flex;align-items:center;justify-content:center;font-size:72px;font-weight:700;color:#fff}
+.orow h3{font-size:52px;font-weight:700;color:#003366}
+.od{font-size:30px;color:#5A6672;margin-top:8px;width:1400px}
+
+/* pipeline */
+.pipe{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:130px}
+.step{width:270px;min-height:210px;background:#EAF1F8;border:3px solid #C8D4E0;border-radius:20px;padding:30px 20px;display:flex;flex-direction:column;align-items:center;text-align:center}
+.step.hot{background:#0055A4;border-color:#0055A4}
+.step h3{font-size:32px;font-weight:700;color:#003366}
+.step p{font-size:26px;color:#5A6672;margin-top:16px;line-height:1.25}
+.step.hot h3{color:#fff}
+.step.hot p{color:#D9E7F5}
+.arw{width:44px;height:32px;flex:none}
+.big{font-size:36px;color:#1F2933;line-height:1.35}
+
+/* two figures */
+.facts{display:flex;gap:50px;margin-top:0}
+.fact{width:820px}
+.fact img{display:block;width:820px;height:492px;object-fit:contain}
+.fact h3{font-size:30px;font-weight:700;color:#003366;margin:14px 0 10px}
+.fact p{font-size:25px;color:#5A6672;line-height:1.35}
+
+
+/* tables */
+table{border-collapse:collapse;width:100%;color:#1F2933}
+th{color:#003366;font-weight:700;padding:12px 14px;border-bottom:4px solid #0055A4}
+td{padding:11px 14px;border-bottom:2px solid #D5E0EC}
+tbody tr:nth-child(even) td{background:#F5F9FD}
+.tl{text-align:left}.tc{text-align:center}
+tr.hl td{background:#FDF1DC!important;font-weight:700;color:#003366}
+tr.pend td{color:#8A95A1;font-style:italic}
+
+/* content blocks */
+.gaps{display:flex;flex-wrap:wrap;gap:22px 50px}
+.gap{width:820px;border-left:8px solid #D97706;padding-left:28px}
+.gap h3{font-size:30px;font-weight:700;color:#003366;margin:0 0 6px;line-height:1.2}
+.gap p{font-size:26px;color:#5A6672}
+.bits{display:flex;gap:56px;margin-top:10px}
+.bit{width:530px}
+.bit p{font-size:28px;color:#1F2933;line-height:1.35}
+.bit .kk{font-size:26px;font-weight:700;color:#0055A4;margin:0 0 8px}
+.soft{border:0;border-top:3px solid #D5E0EC;margin:26px 0 20px}
+.rqs{display:flex;flex-direction:column;gap:24px;margin-top:6px}
+.rq{display:flex;gap:32px;align-items:flex-start}
+.rqn{flex:none;width:104px;height:104px;border-radius:22px;background:#003366;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:700;color:#fff}
+.rq h3{font-size:32px;font-weight:700;color:#003366;margin:0 0 6px;width:1500px;line-height:1.2}
+.rq p{font-size:26px;color:#5A6672;width:1500px;line-height:1.3}
+.rq .ex{color:#0055A4;font-weight:700;white-space:nowrap}
+.foot2{font-size:30px;font-style:italic;color:#0055A4;margin-top:28px}
+.lead{font-size:30px;color:#5A6672;margin-bottom:20px}
+.decs{display:flex;gap:36px}
+.dec{width:540px;border-radius:18px;padding:0 0 24px;overflow:hidden;display:flex;flex-direction:column}
+.dh{padding:10px 0;text-align:center;font-size:32px;font-weight:700;color:#fff}
+.dec h3{font-size:28px;font-weight:700;color:#003366;margin:18px 24px 8px;line-height:1.2}
+.dec p{font-size:24px;color:#5A6672;margin:0 24px}
+.rules{font-size:28px;color:#1F2933;margin:22px 0 0;padding-left:34px;line-height:1.5}
+.take{background:#F5F9FD;border-left:10px solid #D97706;padding:22px 36px;margin-top:26px}
+.take p{font-size:32px;color:#1F2933;line-height:1.3}
+
+
+.two{display:flex;gap:56px;align-items:flex-start}
+.eqs{width:960px}.why{width:680px}
+.kk{font-size:26px;font-weight:700;color:#0055A4;margin:0 0 14px}
+.eq{background:#EAF1F8;border-radius:16px;padding:20px 28px;margin-bottom:22px}
+.eq.hot{background:#FDF1DC;border:3px solid #D97706}
+.en{font-size:26px;font-weight:700;color:#003366;margin-bottom:8px}
+.ef{font-size:32px;color:#1F2933;font-family:"Times New Roman",Georgia,serif;font-style:italic;line-height:1.3}
+.ef sub{font-size:22px}
+.ed{font-size:24px;color:#5A6672;margin-top:8px;line-height:1.3}
+.wy{border-left:8px solid #D97706;padding-left:24px;margin-bottom:26px}
+.wy h3{font-size:30px;font-weight:700;color:#003366;margin-bottom:6px}
+.wy p{font-size:26px;color:#5A6672;line-height:1.35}
+
+
+.eh{display:flex;gap:24px;align-items:center;margin-top:4px}
+.chip{width:72px;height:72px;border-radius:14px;background:#003366;display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:700;color:#fff;flex:none}
+.q{font-size:32px;font-style:italic;color:#5A6672}
+.pill{display:inline-block;font-size:22px;font-weight:700;color:#fff;background:#D97706;border-radius:30px;padding:6px 22px;margin:18px 0 0;letter-spacing:.04em}
+td.best{background:#FDF1DC!important;font-weight:700;color:#003366}
+.stats{display:flex;gap:30px;margin-top:30px}
+.stat{flex:1;background:#EAF1F8;border-radius:16px;padding:20px;text-align:center}
+.stat .sn{font-size:60px;font-weight:700;color:#0055A4}
+.stat p:last-child{font-size:25px;color:#5A6672;margin-top:6px}
+
+.dense td,.dense th{padding-top:6px;padding-bottom:6px}
+
+.nums{display:flex;flex-direction:column;gap:34px;margin-top:20px}
+.num{display:flex;gap:30px;align-items:flex-start}
+.nn{flex:none;width:84px;height:84px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:700;color:#fff}
+.num h3{font-size:36px;font-weight:700;color:#003366;margin:0 0 8px;width:1500px;line-height:1.2}
+.num p{font-size:28px;color:#5A6672;width:1500px;line-height:1.3}
+.cards{display:flex;gap:40px;margin-top:40px}
+.card{flex:1;background:#EAF1F8;border-radius:18px;padding:24px 32px}
+.card h3{font-size:30px;font-weight:700;color:#003366;margin-bottom:10px}
+.card p{font-size:27px;color:#5A6672;line-height:1.35}
+.concl{display:flex;gap:56px;margin-top:10px}
+.cl{width:1000px}.cr{width:640px}
+.cl .kk,.cr .kk{margin-bottom:22px}
+.num.sm{margin-bottom:26px}
+.num.sm h3{font-size:30px;width:880px}
+.num.sm p{font-size:25px;width:880px}
+.lim .num h3{font-size:42px}.lim .num p{font-size:32px}.lim .nn{width:96px;height:96px;font-size:50px}
+.step2{border-left:8px solid #D97706;padding-left:24px;margin-bottom:28px}
+.step2 h3{font-size:28px;font-weight:700;color:#003366;margin-bottom:6px;line-height:1.2}
+.step2 p{font-size:25px;color:#5A6672}
+
+
+.chips{position:absolute;left:112px;top:892px;width:1696px;display:flex;gap:16px;justify-content:center}
+.chips span{font-size:26px;font-weight:700;color:#8A95A1;background:#EEF2F6;border-radius:30px;padding:8px 34px;transition:all .3s}
+.chips span.done{color:#0055A4;background:#E3EEF9}
+.chips span.on{color:#fff;background:#D97706;transform:scale(1.08)}
+.fact canvas{display:block}
+
+.legend{display:flex;gap:26px;margin-top:6px;font-size:23px;color:#5A6672}
+.legend i{display:inline-block;width:20px;height:20px;border-radius:50%;margin-right:9px;vertical-align:-3px}
+.fn{font-size:22px;color:#8A95A1;margin-top:8px}
+.bars{margin-top:34px}
+.bar{display:flex;align-items:center;gap:24px;margin-bottom:30px}
+.bl{width:330px;font-size:30px;font-weight:700;color:#003366}
+.bt{position:relative;width:1000px;height:56px;background:#EEF2F6;border-radius:12px}
+.bf{height:56px;border-radius:12px}
+.bc{position:absolute;top:-8px;width:4px;height:72px;background:#B3202C}
+.bv{font-size:32px;font-weight:700;color:#1F2933;width:110px}
+.bn{font-size:24px;color:#5A6672;margin-top:-6px;margin-left:354px}
+.bcd{display:inline-block;width:4px;height:22px;background:#B3202C;vertical-align:-4px;margin-right:8px}
+
+table.pt{border-collapse:collapse;width:100%;color:#1F2933;font-variant-numeric:tabular-nums}
+.pt thead th{color:#1F2933;font-weight:400;border-top:3px solid #1F2933;border-bottom:2px solid #1F2933;padding:12px 14px;background:none}
+.pt tbody td{border:0;background:none!important;padding:11px 14px}
+.pt.dense tbody td{padding:6px 14px}
+.pt.tight tbody td{padding:4px 14px}
+.pt tbody tr:last-child td{border-bottom:3px solid #1F2933}
+.pt tbody td.best{font-weight:700;color:#000;background:none!important}
+.pt tr.pend td{color:#7B8794;font-style:italic}
+.pt tr.sep td{border-top:1.5px solid #1F2933}
+.pt tr.dflt td{background:#F1F5FA!important}
+.pt tr.sep td{border-top:1.5px solid #1F2933}
+.pt thead th{font-weight:700}
+.pt tbody td:first-child{font-weight:700}
+#s20 td.tl,#s23 td.tl,#s25 td.tl{font-weight:700}
+
+.defn{position:absolute;left:112px;top:204px;width:1110px;border-left:8px solid #D97706;padding-left:28px;z-index:3}
+.defn .dk{font-size:26px;font-weight:700;color:#0055A4;letter-spacing:.05em;margin-bottom:10px}
+.defn .dd{font-size:35px;color:#1F2933;line-height:1.3}
+.big7 .gap h3{font-size:36px;line-height:1.2;margin-bottom:8px}
+.big7 .gap p{font-size:30px}
+.big7{gap:26px 50px}
+.mrow{display:flex;gap:40px}
+.mcard{flex:1;background:#EAF1F8;border-radius:16px;padding:24px 34px}
+.mk{font-size:54px;font-weight:700;color:#0055A4}
+.mn{font-size:32px;font-weight:700;color:#003366;margin-top:4px}
+.md{font-size:29px;color:#5A6672;margin-top:6px}
+.msub{font-size:32px;font-weight:700;color:#003366;margin:30px 0 16px}
+.mbody{display:flex;gap:48px;align-items:stretch}
+.cm{display:grid;grid-template-columns:170px 220px 220px;grid-template-rows:60px 160px 160px;gap:8px;font-size:26px}
+.cmh{display:flex;align-items:center;justify-content:center;font-weight:700;color:#5A6672;font-size:24px}
+.cmc{display:flex;align-items:center;justify-content:center;border-radius:14px;font-size:52px;font-weight:700;color:#fff}
+.cmc.tp{background:#2C7A4B}.cmc.tn{background:#2C7A4B;opacity:.8}.cmc.fp{background:#B3202C}.cmc.fn{background:#D97706}
+.fgrid{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.fc{background:#F5F9FD;border-left:8px solid #D97706;border-radius:0 12px 12px 0;padding:16px 26px}
+.fk{font-size:34px;font-weight:700;color:#003366}
+.ff{font-size:32px;color:#1F2933;font-family:"Times New Roman",Georgia,serif;font-style:italic;margin-top:8px;line-height:1.3}
+.mfoot{font-size:30px;font-style:italic;color:#0055A4;margin-top:22px}
+.xgrid{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;grid-template-rows:repeat(5,1fr);gap:18px 40px}
+.xc{display:flex;gap:24px;align-items:center;background:#F5F9FD;border-radius:16px;padding:16px 26px}
+.xl{flex:none;width:76px;height:76px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:700;color:#fff}
+.xt{font-size:32px;font-weight:700;color:#003366}
+.xd{font-size:25px;color:#5A6672;margin-top:4px;line-height:1.3}
+/* viewer chrome (outside the slide) */
+#ui{position:fixed;right:16px;bottom:14px;display:flex;gap:8px;align-items:center;font:14px Arial,sans-serif;color:#c9d1d9;opacity:0;transition:opacity .25s}
+body.show #ui{opacity:1}
+#ui button{all:unset;cursor:pointer;width:34px;height:34px;border-radius:8px;background:rgba(255,255,255,.12);text-align:center;line-height:34px;font-size:18px}
+#ui button:hover{background:rgba(255,255,255,.22)}
+#count{min-width:64px;text-align:center}
+#prog{position:fixed;left:0;bottom:0;height:3px;background:#0055A4;width:0;transition:width .25s}
+#notes{position:fixed;left:0;right:0;bottom:0;max-height:34vh;overflow:auto;background:rgba(13,17,23,.96);color:#e6edf3;font:17px/1.55 Arial,sans-serif;padding:16px 28px 20px;display:none;border-top:1px solid #30363d}
+body.notes #notes{display:block}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 · Cover -->
+<section class="slide" id="s01">
+<div class="rbar"></div>
+<img src="assets/yzu-logo.png" alt="YZU logo" style="position:absolute;left:112px;top:72px;width:96px;height:96px">
+<h1 class="ttl">9-mer HLA-I natural presentation prediction</h1>
+<p class="sub">Does a protein language model help? A controlled comparison of ESM C + GATv2 and one-hot inputs on self-collected data</p>
+<p class="who">Professor: Yu-Yen Ou</p>
+<p class="who2">Presenter: Cao Tien Anh · 高進璨 · s1156052</p>
+<p class="aff">Department of Computer Science and Engineering<br>College of Informatics · Yuan Ze University (YZU)</p>
+<aside>My name is Cao Tien Anh, student ID s1156052. My topic is predicting whether a 9-mer peptide is naturally presented by HLA class I. The main question: does a protein language model really help with this problem? I compare a frozen ESM C encoder feeding a graph attention network, GATv2, against plain one-hot inputs. I built the whole dataset from the original sources, without using any paper's packaged dataset.</aside>
+</section>
+
+<!-- 2 · Outline -->
+<section class="slide" id="s02">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Outline</h2><hr class="rule">
+<div class="outl">
+<div class="orow"><div class="onum" style="background:#0055A4">1</div><div><h3>Introduction</h3><p class="od">The biology, why presentation prediction matters, and the four gaps</p></div></div>
+<div class="orow"><div class="onum" style="background:#D97706">2</div><div><h3>Materials and methods</h3><p class="od">Data, the ESM C + GATv2 model, and the baselines</p></div></div>
+<div class="orow"><div class="onum" style="background:#2C7A4B">3</div><div><h3>Results</h3><p class="od">Nine experiments: A to H, leave-one-allele-out, and a GATv2 hyperparameter sweep</p></div></div>
+<div class="orow"><div class="onum" style="background:#4F7C8F">4</div><div><h3>Discussion</h3><p class="od">Why a frozen PLM does not help, limitations, and what comes next</p></div></div>
+</div>
+<aside>The talk has four parts. Part one sets up the problem and four gaps. Part two covers the data and the models, including the ESM C plus GATv2 architecture. Part three is nine experiments, A to H plus a leave-one-allele-out test. Part four is discussion and conclusion.</aside>
+</section>
+
+<!-- 3 · Divider 1 -->
+<section class="slide div" id="s03">
+<div class="bar"></div>
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<h1 class="dt">Part 1 - Introduction</h1><hr class="drule"><p class="dsub">The biology, why it matters, and what the existing tools leave unclear</p>
+<aside>Part one: the biology of presentation, why the problem matters, and four points the existing tools have not made clear.</aside>
+</section>
+
+<!-- 4 · Antigen presentation -->
+<section class="slide" id="s04">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">HLA class I antigen presentation</h2><hr class="rule" style="margin-bottom:0">
+<div class="defn"><p class="dk">HLA-I PRESENTATION PREDICTION</p><p class="dd">Given a peptide and an HLA class I allele, predict whether the peptide will be naturally presented on the cell surface.</p></div>
+<div id="a4wrap" style="position:absolute;left:112px;top:350px;width:1696px;height:540px"><canvas id="c4"></canvas></div>
+<div class="legend" id="leg4" style="position:absolute;left:112px;top:904px;width:1696px;justify-content:center;font-size:27px;gap:60px"><span><i style="background:#2C7A4B"></i>anchors fit the pockets: presented</span><span><i style="background:#B3202C"></i>anchors do not fit: not presented</span></div>
+<aside>The core of the problem in one picture. The question is always about a pair, a peptide and an allele. Each HLA class I allele has a groove with pockets that hold the anchor residues of the peptide. For HLA-A*02:01 the anchors are at positions 2 and 9; for HLA-C*05:01 the model finds positions 3 and 9, as experiment G shows. The same peptide, GILGFVFTL, settles into the groove of A*02:01 and gets a high probability, but it does not fit the pockets of C*05:01, so the answer changes with the allele. A decoy with unsuitable anchors fits neither. The probabilities on the right are illustrative. Everything the cell does before this point, cutting the protein in the proteasome and carrying the peptide through TAP, is already folded into the label, because a ligand eluted from the cell surface has passed all those steps. That is also why the label has to be a mass-spectrometry ligand and not a predicted binder.</aside>
+</section>
+
+<!-- 5 · Anchors and polymorphism -->
+<section class="slide" id="s05">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Anchors and polymorphism</h2><hr class="rule" style="margin-bottom:14px">
+<div class="facts" style="gap:56px">
+<div class="fact" style="width:820px"><canvas id="c5a"></canvas><h3>ANCHORS: P2 and P9</h3><div class="legend"><span><i style="background:#D97706"></i>anchor residue</span><span><i style="background:#5B8FC9"></i>other positions</span></div></div>
+<div class="fact" style="width:820px"><canvas id="c5b"></canvas><h3>POLYMORPHISM: each allele has its own anchors</h3><div class="legend" style="gap:18px;font-size:21px"><span><i style="background:#D97706"></i>hydrophobic</span><span><i style="background:#7B8794"></i>small</span><span><i style="background:#B3202C"></i>acidic pocket</span><span><i style="background:#2563EB"></i>basic residue</span><span><i style="background:#0E7490"></i>P3 pocket</span></div></div>
+</div>
+<aside>Two facts about the groove shape the whole model. First, the anchor positions: the groove holds the peptide at two deep pockets, pocket B under P2 and pocket F under P9. These two residues decide most of the binding, while the middle of the peptide bulges out toward the T-cell receptor. The consequence for this project: a model that has truly learned presentation should find P2 and P9 as the two most important positions on its own, without being told. That is experiment G. Second, polymorphism: HLA class I is the most polymorphic gene family in the human genome, and each person carries up to six alleles. Each allele lines pockets B and F with different residues, so it prefers different anchor amino acids. The consequence: the model must know which allele it is looking at, and how the allele is encoded decides whether it can work on a new allele. That is experiment E, and the leave-one-allele-out test. The right-hand panel cycles through four alleles. Three of them use positions 2 and 9 with different preferred residues. The fourth, HLA-C*05:01, moves the first anchor to position 3, which is what the model finds for the HLA-C alleles C*04:01 and C*05:01 in experiment G. The residues shown at P3 and P9 in that panel are schematic.</aside>
+</section>
+
+<!-- 6 · Why it matters -->
+<section class="slide" id="s06">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Why presentation prediction matters</h2><hr class="rule" style="margin-bottom:6px">
+<canvas id="c6a" style="display:block;margin-top:2px"></canvas>
+<canvas id="c6b" style="display:block;margin-top:14px"></canvas>
+<aside>Three applications. Personalised cancer vaccines: a tumour mutation creates a new peptide, but T cells only see it if it is presented, so choosing neoantigens is exactly this problem. Infectious-disease vaccines: choose epitopes that are really presented, not just good binders. Autoimmunity: some alleles present the body's own peptides and cause disease, with B*27:05 the classic example. What all three share is that binding affinity alone is not enough. A peptide can bind very tightly and still never reach the surface, because it must survive the proteasome, be carried by TAP, and compete with every other peptide in the cell.</aside>
+</section>
+
+<!-- 7 · Four gaps -->
+<section class="slide" id="s07">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Four gaps in the existing tools</h2><hr class="rule">
+<div class="gaps big7">
+<div class="gap"><h3>1. Negatives are defined differently in every paper</h3><p>Scores stop being comparable</p></div>
+<div class="gap"><h3>2. Peptide and study leakage between train and test</h3><p>Two 9-mers from one protein can share 8 residues</p></div>
+<div class="gap"><h3>3. Little testing on unseen alleles or newer data</h3><p>Reported numbers describe the easy case only</p></div>
+<div class="gap"><h3>4. Unclear whether a PLM helps for 9-mers</h3><p>PLMs are trained on whole proteins, not 9 residues</p></div>
+</div>
+<div style="display:flex;justify-content:center;margin-top:16px"><div style="width:1696px;height:455px;overflow:hidden"><img src="assets/leakage.png" alt="Peptide-level split leaks: two 9-mers from one protein share 7 of 9 residues" style="display:block;width:1696px;margin-top:-80px"></div></div>
+<aside>The existing tools are strong, but these four points are still unclear, and each later becomes an experiment. One, every paper defines negatives differently, so scores are not comparable. Two, leakage between training and test sets. Three, little testing on unseen alleles and on new data. Four, it is unclear whether a protein language model helps for 9-mers. The figure below illustrates point two: two 9-mers cut from the same protein can share seven of nine residues, so if we split by peptide, the model has almost already seen the test peptide.</aside>
+</section>
+
+<!-- Proposed framework -->
+<section class="slide" id="sfw">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+
+<h2 class="t">Proposed framework</h2><hr class="rule" style="margin-bottom:6px">
+<div style="display:flex;justify-content:center;margin-top:-8px"><img src="assets/framework.png" alt="Proposed framework: data collection, input and features, GATv2 layers, classification" style="height:884px;width:auto;display:block"></div>
+<aside>This is the proposed framework in one picture, in four stages. Data collection: I take mass-spectrometry ligands from IEDB and the proteome from UniProt, keep HLA class I 8 to 11-mers, map each peptide to its source protein with 30 percent identity clusters, select the 9-mers of 37 alleles and split by protein group, then generate 20 decoys of each of three types per positive. The dataset has 20,439 positives and 1,227,194 rows, a ratio of 1 to 20. Input and features: the 9-mer goes through a frozen ESM C encoder, with the start and end tokens dropped, then a linear projection to 64 dimensions plus a learned position embedding. GATv2: nine peptide nodes, connected to neighbours up to two positions away, pass through three GATv2 layers. Classification: the nine nodes are flattened to 576 numbers, an MLP head produces one logit, and a sigmoid gives the probability of presentation.</aside>
+</section>
+
+<!-- 10 · Divider 2 -->
+<section class="slide div" id="s10">
+<div class="bar"></div>
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<h1 class="dt">Part 2 - Materials and methods</h1><hr class="drule"><p class="dsub">Collected from source, split by protein, three decoy definitions, the ESM C + GATv2 model</p>
+<aside>Part two: data collected from the original sources, split by protein, three decoy definitions, and the ESM C plus GATv2 model with its baselines.</aside>
+</section>
+
+<!-- 11 · Data -->
+<section class="slide" id="s11">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Data collected from source</h2><hr class="rule">
+<table style="font-size:32px;margin-top:14px">
+<thead><tr><th class="tl" style="width:52%">Filtering step</th><th class="tc" style="width:26%">Rows remaining</th><th class="tc" style="width:22%">Removed</th></tr></thead>
+<tbody>
+<tr><td class="tl">IEDB MHC ligand export, 2026-12-07</td><td class="tc">6,460,483</td><td class="tc">-</td></tr>
+<tr><td class="tl">Linear peptide</td><td class="tc">6,459,712</td><td class="tc">771</td></tr>
+<tr><td class="tl">MHC class I</td><td class="tc">4,452,603</td><td class="tc">2,007,109</td></tr>
+<tr><td class="tl">Length 8 to 11</td><td class="tc">3,716,415</td><td class="tc">736,188</td></tr>
+<tr><td class="tl">Standard 20 amino acids</td><td class="tc">3,716,380</td><td class="tc">35</td></tr>
+<tr><td class="tl">Mass spectrometry only</td><td class="tc">3,494,534</td><td class="tc">221,846</td></tr>
+<tr><td class="tl">Unique (peptide, allele) pairs</td><td class="tc">1,319,142</td><td class="tc">-</td></tr>
+</tbody></table>
+<p class="big" style="margin-top:34px;color:#003366"><b>20,439 positives · 37 alleles · 125 studies · 1,227,194 rows</b> in the final 9-mer dataset</p>
+<p class="big" style="margin-top:10px;font-size:30px;color:#5A6672">Each positive is paired with 20 decoys of each of three types.</p>
+<aside>I downloaded everything from IEDB and UniProt and processed it myself, without using any paper's packaged dataset. Every filtering step logs its row count, so anyone can rebuild exactly this dataset. It goes from 6.46 million rows to 1.32 million unique peptide-allele pairs. The largest cut is removing MHC class II, and positives use mass-spectrometry data only. Restricting to 9-mers and to the 37 alleles of the panel gives 20,439 positives from 125 studies. With 20 decoys of each of the three types per positive, the final table has 1,227,194 rows.</aside>
+</section>
+
+<!-- 12 · Split -->
+<section class="slide" id="s12">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Splitting by source protein</h2><hr class="rule">
+<div class="pipe" style="margin-top:0;gap:14px">
+<div class="step" style="width:370px;min-height:150px;padding:22px 18px"><h3 style="font-size:28px">Map positives into the proteome</h3><p style="font-size:24px;margin-top:10px">exact substring</p></div>
+<svg class="arw" viewBox="0 0 44 32" aria-hidden="true"><path d="M0 11h26V0l18 16-18 16V21H0z" fill="#B9C6D3"/></svg>
+<div class="step" style="width:370px;min-height:150px;padding:22px 18px"><h3 style="font-size:28px">Union-find merges proteins sharing a peptide</h3><p style="font-size:24px;margin-top:10px">promiscuous peptides excluded</p></div>
+<svg class="arw" viewBox="0 0 44 32" aria-hidden="true"><path d="M0 11h26V0l18 16-18 16V21H0z" fill="#B9C6D3"/></svg>
+<div class="step" style="width:370px;min-height:150px;padding:22px 18px"><h3 style="font-size:28px">MMseqs2 clusters at 30 % identity</h3><p style="font-size:24px;margin-top:10px">paralogs and isoforms travel together</p></div>
+<svg class="arw" viewBox="0 0 44 32" aria-hidden="true"><path d="M0 11h26V0l18 16-18 16V21H0z" fill="#B9C6D3"/></svg>
+<div class="step hot" style="width:370px;min-height:150px;padding:22px 18px"><h3 style="font-size:28px">The cluster is the split unit</h3><p style="font-size:24px;margin-top:10px">groups over 25 % of the pool dropped</p></div>
+</div>
+<table style="font-size:27px;margin-top:30px">
+<thead><tr><th class="tl" style="width:46%">Evaluation set</th><th class="tc" style="width:15%">Positives</th><th class="tc" style="width:11%">Alleles</th><th class="tc" style="width:15%">Decoys / pos.</th><th class="tc" style="width:13%">Chance</th></tr></thead>
+<tbody>
+<tr><td class="tl">Dev: train and validation (fold 0)</td><td class="tc">15,463</td><td class="tc">34</td><td class="tc">19.4</td><td class="tc">0.049</td></tr>
+<tr><td class="tl">Test: held-out proteins</td><td class="tc">4,154</td><td class="tc">34</td><td class="tc">19.7</td><td class="tc">0.048</td></tr>
+<tr><td class="tl">Test: unseen alleles (B*27:05, B*44:03, A*29:02)</td><td class="tc">577</td><td class="tc">3</td><td class="tc">19.4</td><td class="tc">0.049</td></tr>
+<tr><td class="tl">Test: published after the cut-off</td><td class="tc">245</td><td class="tc">5</td><td class="tc">14.7</td><td class="tc">0.064</td></tr>
+</tbody></table>
+<p class="big" style="margin-top:26px;font-size:30px;color:#003366">Decoys per positive are counted for one decoy type (N2). Folds inside dev are cut by protein cluster as well.</p>
+<aside>This is the main difference from existing work. There are four steps: map positive peptides onto the proteome by exact string matching, merge proteins that share peptides with union-find, then cluster with MMseqs2 at 30 percent similarity, and the cluster is the unit of splitting. Any group larger than 25 percent of the pool is dropped so no protein family dominates. The dev set is cut into folds by protein cluster, and fold zero is the validation set. There are three kinds of test: held-out proteins with 4,154 positives on the 34 panel alleles; three alleles that never appear in training, with 577 positives; and a small temporal set of 245 positives from studies published after the cut-off. The temporal set has fewer decoys per positive, so its chance level is higher, about 0.064.</aside>
+</section>
+
+<!-- 13 · Decoys -->
+<section class="slide" id="s13">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Negatives are decoys, chosen three ways</h2><hr class="rule">
+<p class="lead">Mass spectrometry cannot prove absence, so every label 0 is a decoy, not a verified non-ligand.</p>
+<div class="decs">
+<div class="dec" style="border:3px solid #0055A4"><div class="dh" style="background:#0055A4">N1</div><h3>Random 9-mer from the human proteome</h3><p>Blocks: peptide-like sequence alone</p></div>
+<div class="dec" style="border:3px solid #D97706"><div class="dh" style="background:#D97706">N2</div><h3>Another 9-mer from the same source protein</h3><p>Blocks: protein-level cues</p></div>
+<div class="dec" style="border:3px solid #B3202C"><div class="dh" style="background:#B3202C">N3</div><h3>The positive with its residues shuffled</h3><p>Blocks: composition - only position separates them</p></div>
+</div>
+<ul class="rules">
+<li>20 decoys of each type per positive, standard amino acids only, fixed seed</li>
+<li>Any peptide that is a positive for any allele is excluded</li>
+<li>Chance AUPRC is 0.048 - the floor for every number in Part 3</li>
+</ul>
+<div class="take"><p><b>Why not IEDB’s own negatives?</b> 688 of 689 pairs sit on a single allele, and 6,796 pairs are positive in one study and negative in another.</p></div>
+<aside>Mass spectrometry cannot prove absence, so I call the negatives decoys, not confirmed non-ligands. The three types block three different shortcuts. N1 checks whether the model learns what a peptide-like sequence looks like. N2 blocks guessing from the source protein instead of the peptide. N3 is the hardest, because its amino-acid composition is identical to the positive peptide and only position can tell them apart. Each positive gets twenty decoys of each type, so a model trained on one type sees one positive to twenty decoys and chance AUPRC is 0.048. I did not use IEDB's experimental negatives, because 688 of 689 pairs sit on a single allele, and nearly seven thousand pairs contradict the positives.</aside>
+</section>
+
+<!-- 14 · Architecture -->
+<section class="slide" id="s14">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Architecture: ESM C + GATv2</h2><hr class="rule" style="margin-bottom:6px">
+<div style="display:flex;justify-content:center;margin-top:4px"><img src="assets/architecture.png" alt="ESM C 600M feature encoders for the peptide and the allele, then GATv2 x 3 layers and an MLP head" style="height:772px;width:auto;display:block"></div>
+<aside>This is the main model. The peptide, nine residues, goes through ESM C 600M, which stays frozen: its embeddings are computed once and cached, so no gradient reaches it. I drop the start and end tokens and keep one 1152-dimensional vector per residue, then project it down to 64 dimensions and add a learned position embedding. The allele is encoded by its 34-residue groove pseudosequence: each residue gets an embedding, they are flattened and projected to one more node. That gives a graph of ten nodes: nine peptide positions, connected to neighbours up to two positions away, and one allele node connected to every position. Three GATv2 layers pass messages on this graph, each followed by a residual connection, layer normalisation and a small feed-forward block. The nine peptide nodes are flattened into 576 numbers and an MLP head produces the logit. The allele-free variant is the same network without the allele node, so comparing the two measures what the allele is worth.</aside>
+</section>
+
+<!-- Evaluation metrics -->
+<section class="slide" id="sev">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Evaluation metrics</h2><hr class="rule" style="margin-bottom:18px">
+<div class="mrow">
+<div class="mcard"><p class="mk">AUPRC</p><p class="mn">Area under the precision-recall curve</p><p class="md">Main metric. Chance level = share of positives = 0.048.</p></div>
+<div class="mcard"><p class="mk">AUC</p><p class="mn">Area under the ROC curve</p><p class="md">Ranking quality. Chance level = 0.5.</p></div>
+</div>
+<p class="msub">Threshold metrics · threshold set for 90 % precision on validation</p>
+<div class="mbody">
+<div class="cm">
+<div class="cmh"></div><div class="cmh">Predicted +</div><div class="cmh">Predicted −</div>
+<div class="cmh">Actual +</div><div class="cmc tp">TP</div><div class="cmc fn">FN</div>
+<div class="cmh">Actual −</div><div class="cmc fp">FP</div><div class="cmc tn">TN</div>
+</div>
+<div class="fgrid">
+<div class="fc"><p class="fk">Sensitivity</p><p class="ff">TP / (TP + FN)</p></div>
+<div class="fc"><p class="fk">Precision</p><p class="ff">TP / (TP + FP)</p></div>
+<div class="fc"><p class="fk">Accuracy</p><p class="ff">(TP + TN) / (TP + TN + FP + FN)</p></div>
+<div class="fc"><p class="fk">MCC</p><p class="ff">(TP·TN − FP·FN) / √((TP+FP)(TP+FN)(TN+FP)(TN+FN))</p></div>
+</div>
+</div>
+<p class="mfoot">Accuracy alone misleads: predicting every peptide negative already scores 0.952. All numbers are means over 3 seeds.</p>
+<aside>Two kinds of metric. The main one is AUPRC, the area under the precision-recall curve, which does not depend on a threshold. Its chance level is the share of positives, 0.048, so any number above that is real signal. AUC, the area under the ROC curve, measures ranking quality, with a chance level of 0.5. The second kind needs a threshold. I choose the threshold on the validation set so that precision is about 90 percent, which matches real use, picking a few candidates worth synthesising. At that threshold I report sensitivity, precision, accuracy and the Matthews correlation coefficient, MCC, which uses all four cells of the confusion matrix. I include accuracy only to show why it misleads: with 20 decoys per positive, a model that says no to everything already scores 0.952. Every number is the mean over three seeds.</aside>
+</section>
+
+<!-- Experiments -->
+<section class="slide" id="sex">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Experiments</h2><hr class="rule" style="margin-bottom:22px">
+<div class="xgrid"><div class="xc"><div class="xl" style="background:#0055A4">A</div><div><p class="xt">Ablation</p><p class="xd">Does the input or the classifier matter? AA composition or ESM C, LR or GATv2</p></div></div><div class="xc"><div class="xl" style="background:#D97706">B</div><div><p class="xt">Representation</p><p class="xd">One-hot, BLOSUM62, ESM-2, ESM C, ProtT5 and ProtBert on the same GATv2</p></div></div><div class="xc"><div class="xl" style="background:#2C7A4B">C</div><div><p class="xt">Classifier</p><p class="xd">CNN, mCNN, BiLSTM, ConvNeXt, GAT and GATv2 on one-hot input</p></div></div><div class="xc"><div class="xl" style="background:#B3202C">D</div><div><p class="xt">Decoy definition</p><p class="xd">Train and test on N1, N2 and N3 decoys</p></div></div><div class="xc"><div class="xl" style="background:#7B2D8E">E</div><div><p class="xt">Allele encoding</p><p class="xd">No allele, identity or pseudosequence; unseen alleles</p></div></div><div class="xc"><div class="xl" style="background:#0055A4">F</div><div><p class="xt">Time cut-off</p><p class="xd">Studies published after the cut-off date</p></div></div><div class="xc"><div class="xl" style="background:#D97706">G</div><div><p class="xt">Anchor rediscovery</p><p class="xd">Mutate one position at a time: are P2 and P9 on top?</p></div></div><div class="xc"><div class="xl" style="background:#2C7A4B">H</div><div><p class="xt">Study leakage</p><p class="xd">Whole studies held out of training</p></div></div><div class="xc"><div class="xl" style="background:#B3202C">L</div><div><p class="xt">Leave-one-allele-out</p><p class="xd">The price of an allele never seen in training</p></div></div><div class="xc"><div class="xl" style="background:#7B2D8E">T</div><div><p class="xt">Hyperparameters</p><p class="xd">GATv2 sweep, one parameter at a time</p></div></div></div>
+<aside>Ten experiments, run in the same order as the results part. A is an ablation of input and classifier. B compares peptide representations, including four protein language models. C compares classifiers, from CNN to graph attention. D trains and tests on the three decoy types. E and L look at the allele: how it is encoded, and what happens when the allele was never seen in training. F tests on studies published after a cut-off date, G checks whether the model rediscovers the anchor positions, and H holds out whole studies. T is a hyperparameter sweep for GATv2, one parameter at a time.</aside>
+</section>
+
+<!-- 16 · Divider 3 -->
+<section class="slide div" id="s16">
+<div class="bar"></div>
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<h1 class="dt">Part 3 - Results</h1><hr class="drule"><p class="dsub">Nine experiments plus a GATv2 hyperparameter sweep. Means over 3 seeds, held-out proteins, N2 decoys, chance AUPRC 0.048.</p>
+<aside>Part three has nine experiments, one slide each. Every number is a mean over three seeds, on held-out test proteins, with N2 decoys and a chance level of 0.048. Each experiment is shown with and without the allele where it makes sense: free means the model never sees the allele, reliant means it sees the 34-residue groove pseudosequence. The models are mostly GATv2 on one-hot input, and the ESM C comparison uses ESM C 600M.</aside>
+</section>
+
+<!-- 17 · A -->
+<section class="slide" id="s17">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">A - Ablation</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">A</div><p class="q">Do the input and the classifier each pay their way?</p></div>
+<table class="pt dense tight" style="font-size:23px;margin-top:6px"><thead><tr><th class="tl" style="width:34%">Ablation · allele-free</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">AA composition + LR</td><td class="tc">0.1048</td><td class="tc">0.8448</td><td class="tc">0.3439</td><td class="tc">0.1196</td><td class="tc">0.1329</td><td class="tc">0.7308</td></tr><tr class=""><td class="tl">One-hot + LR</td><td class="tc">0.5718</td><td class="tc">0.9549</td><td class="tc">0.5632</td><td class="tc">0.5327</td><td class="tc">0.5240</td><td class="tc">0.9475</td></tr><tr class=""><td class="tl">ESM C 600M + LR</td><td class="tc">0.5719</td><td class="tc">0.9527</td><td class="tc">0.5950</td><td class="tc">0.5103</td><td class="tc">0.5263</td><td class="tc">0.9460</td></tr><tr class=""><td class="tl">AA composition + GATv2</td><td class="tc">0.1188</td><td class="tc">0.8633</td><td class="tc">0.3329</td><td class="tc">0.1341</td><td class="tc">0.1474</td><td class="tc">0.7470</td></tr><tr class=""><td class="tl">ESM C 600M + GATv2</td><td class="tc">0.5903</td><td class="tc">0.9562</td><td class="tc">0.5876</td><td class="tc">0.5440</td><td class="tc">0.5423</td><td class="tc">0.9480</td></tr><tr class=""><td class="tl">One-hot + GATv2 (reference)</td><td class="tc best">0.6699</td><td class="tc best">0.9634</td><td class="tc best">0.6099</td><td class="tc best">0.6261</td><td class="tc best">0.5983</td><td class="tc best">0.9596</td></tr></tbody></table><table class="pt dense tight" style="font-size:23px;margin-top:26px"><thead><tr><th class="tl" style="width:34%">Ablation · allele-reliant</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">AA composition + LR</td><td class="tc">0.1037</td><td class="tc">0.8389</td><td class="tc">0.3529</td><td class="tc">0.1164</td><td class="tc">0.1313</td><td class="tc">0.7276</td></tr><tr class=""><td class="tl">One-hot + LR</td><td class="tc">0.5640</td><td class="tc">0.9530</td><td class="tc">0.5843</td><td class="tc">0.5137</td><td class="tc">0.5230</td><td class="tc">0.9481</td></tr><tr class=""><td class="tl">ESM C 600M + LR</td><td class="tc">0.5675</td><td class="tc">0.9528</td><td class="tc">0.5926</td><td class="tc">0.5145</td><td class="tc">0.5268</td><td class="tc">0.9466</td></tr><tr class=""><td class="tl">AA composition + GATv2</td><td class="tc">0.1722</td><td class="tc">0.8842</td><td class="tc">0.3974</td><td class="tc">0.1822</td><td class="tc">0.2132</td><td class="tc">0.8166</td></tr><tr class=""><td class="tl">ESM C 600M + GATv2</td><td class="tc">0.8069</td><td class="tc">0.9751</td><td class="tc">0.7437</td><td class="tc">0.7420</td><td class="tc">0.7297</td><td class="tc">0.9794</td></tr><tr class=""><td class="tl">One-hot + GATv2 (reference)</td><td class="tc best">0.8650</td><td class="tc best">0.9801</td><td class="tc best">0.8027</td><td class="tc best">0.7908</td><td class="tc best">0.7862</td><td class="tc best">0.9861</td></tr></tbody></table><div class="take" style="margin-top:10px;padding:8px 30px"><p style="font-size:26px">Position-aware input and a non-linear classifier are both needed, and the allele only helps the classifier that can combine it with the peptide. But <b>ESM C is not</b>: one-hot + GATv2 reaches 0.8650, against 0.8069 for ESM C 600M.</p></div><p class="fn" style="margin-top:6px;line-height:1.25">Mean of 3 seeds; chance AUPRC 0.048. Sensitivity, precision, accuracy and MCC use the threshold that maximises F1 on validation, because the 90 % precision threshold of the other slides is not reached by the weakest models. Best of each column in bold.</p>
+<aside>Experiment A is an ablation of the input and the classifier, with and without the allele: three inputs (amino-acid composition, one-hot, ESM C 600M) against two classifiers (logistic regression and GATv2). Chance is 0.048. Amino-acid composition has no position, so even GATv2 only reaches 0.172. A linear model reaches 0.572 on one-hot and on ESM C embeddings alike, so the embeddings add nothing for a linear model, and a linear model cannot use the allele at all: free and reliant are the same, 0.572 against 0.564 and 0.568. GATv2 on ESM C reaches 0.590 without the allele and 0.807 with it, a gain of 0.217; on one-hot it goes from 0.670 to 0.865, a gain of 0.195. The same GATv2 on plain one-hot beats ESM C by 0.058 with the allele, and its sensitivity at the F1 threshold is 0.803 against 0.744. The threshold is chosen on validation by maximising F1, because the weakest models never reach 90 percent precision. The PLM is not what makes the model work.</aside>
+</section>
+
+<!-- 18 · B -->
+<section class="slide" id="s18">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">B - Representation · allele-free</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">B</div><p class="q">Which peptide representation is best, and does PLM size matter?</p></div>
+<table class="pt" style="font-size:27px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">Encoder</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">BLOSUM62</td><td class="tc best">0.6751</td><td class="tc best">0.9624</td><td class="tc best">0.2584</td><td class="tc">0.8851</td><td class="tc best">0.4655</td><td class="tc best">0.9606</td></tr><tr class=""><td class="tl">One-hot</td><td class="tc">0.6696</td><td class="tc">0.9612</td><td class="tc">0.2247</td><td class="tc best">0.8983</td><td class="tc">0.4378</td><td class="tc">0.9599</td></tr><tr class=""><td class="tl">ESM-2 650M</td><td class="tc">0.6476</td><td class="tc">0.9598</td><td class="tc">0.1958</td><td class="tc">0.8849</td><td class="tc">0.4050</td><td class="tc">0.9581</td></tr><tr class=""><td class="tl">ESM-2 150M</td><td class="tc">0.6365</td><td class="tc">0.9597</td><td class="tc">0.1960</td><td class="tc">0.8777</td><td class="tc">0.4029</td><td class="tc">0.9563</td></tr><tr class=""><td class="tl">ProtT5</td><td class="tc">0.6164</td><td class="tc">0.9578</td><td class="tc">0.1468</td><td class="tc">0.8893</td><td class="tc">0.3515</td><td class="tc">0.9526</td></tr><tr class=""><td class="tl">ESM C 300M</td><td class="tc">0.6017</td><td class="tc">0.9568</td><td class="tc">0.1272</td><td class="tc">0.8653</td><td class="tc">0.3227</td><td class="tc">0.9507</td></tr><tr class=""><td class="tl">ESM C 600M</td><td class="tc">0.5903</td><td class="tc">0.9579</td><td class="tc">0.1590</td><td class="tc">0.8519</td><td class="tc">0.3566</td><td class="tc">0.9480</td></tr><tr class=""><td class="tl">ProtBert</td><td class="tc">0.5564</td><td class="tc">0.9557</td><td class="tc">0.0989</td><td class="tc">0.8763</td><td class="tc">0.2861</td><td class="tc">0.9372</td></tr></tbody></table><div class="take" style="margin-top:16px"><p>Without the allele the order is the same: <b>one-hot and BLOSUM62 lead</b> (0.67), ESM-2 follows, ESM C is among the lowest (0.59 to 0.60).</p></div>
+<aside>This is experiment B with the allele hidden from the model. The model sees only the peptide. Plain one-hot reaches 0.6696 and BLOSUM62 0.6751, which is the same within the seed spread. ESM-2 650 million parameters follows at 0.6476 and the 150 million model at 0.6365, then ProtT5, ESM C at 0.6017 for 300 million and 0.5903 for 600 million, and ProtBert at 0.5564. Without the allele all models are weak, so this slide mostly shows that no PLM gets an advantage even when the model has to do everything from the peptide alone.</aside>
+</section>
+
+<section class="slide" id="s18r">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">B - Representation · allele-reliant</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">B</div><p class="q">Which peptide representation is best, and does PLM size matter?</p></div>
+<table class="pt" style="font-size:27px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">Encoder</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">BLOSUM62</td><td class="tc best">0.8638</td><td class="tc">0.9782</td><td class="tc">0.6233</td><td class="tc">0.8963</td><td class="tc">0.7365</td><td class="tc best">0.9859</td></tr><tr class=""><td class="tl">One-hot</td><td class="tc">0.8627</td><td class="tc best">0.9783</td><td class="tc best">0.6261</td><td class="tc">0.8933</td><td class="tc best">0.7380</td><td class="tc">0.9858</td></tr><tr class=""><td class="tl">ESM-2 650M</td><td class="tc">0.8543</td><td class="tc">0.9772</td><td class="tc">0.6052</td><td class="tc">0.8895</td><td class="tc">0.7227</td><td class="tc">0.9851</td></tr><tr class=""><td class="tl">ESM-2 150M</td><td class="tc">0.8518</td><td class="tc">0.9765</td><td class="tc">0.5834</td><td class="tc">0.8945</td><td class="tc">0.7118</td><td class="tc">0.9845</td></tr><tr class=""><td class="tl">ProtT5</td><td class="tc">0.8317</td><td class="tc">0.9740</td><td class="tc">0.5268</td><td class="tc">0.8922</td><td class="tc">0.6743</td><td class="tc">0.9829</td></tr><tr class=""><td class="tl">ESM C 300M</td><td class="tc">0.8144</td><td class="tc">0.9719</td><td class="tc">0.4735</td><td class="tc">0.8978</td><td class="tc">0.6406</td><td class="tc">0.9808</td></tr><tr class=""><td class="tl">ESM C 600M</td><td class="tc">0.8077</td><td class="tc">0.9717</td><td class="tc">0.4744</td><td class="tc">0.8898</td><td class="tc">0.6380</td><td class="tc">0.9799</td></tr><tr class=""><td class="tl">ProtBert</td><td class="tc">0.7845</td><td class="tc">0.9688</td><td class="tc">0.3922</td><td class="tc best">0.9143</td><td class="tc">0.5876</td><td class="tc">0.9751</td></tr></tbody></table><div class="take" style="margin-top:16px"><p><b>No PLM beats one-hot.</b> ESM-2 comes closest (−0.01); ESM C is among the weakest (−0.05). Bigger does not help: 150M 0.8518 vs 650M 0.8543; 300M 0.8144 vs 600M 0.8077.</p></div>
+<aside>Experiment B fixes the classifier, GATv2, and changes only the peptide representation. With the allele, plain one-hot reaches 0.863 and BLOSUM62 0.864, which is the same within the seed spread. ESM-2 is slightly lower, 0.852 for 150 million parameters and 0.854 for 650 million. ProtT5 is at 0.832, ESM C at 0.814 for 300 million and 0.808 for 600 million, and ProtBert at 0.784. So size does not help in either family. ESM C, the model in the title, is among the weakest inputs for a 9-mer, about 0.05 below one-hot. Recall at 90 percent precision tells the same story: 0.626 for one-hot and 0.474 for ESM C. Without the allele the order is the same, with one-hot and BLOSUM at 0.67 and ESM C at 0.59 to 0.60.</aside>
+</section>
+
+<!-- 19 · C -->
+<section class="slide" id="s19">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">C - Classifier · allele-free</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">C</div><p class="q">Given one-hot input, which classifier wins?</p></div>
+<table class="pt" style="font-size:27px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">Classifier</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">GATv2</td><td class="tc best">0.6729</td><td class="tc best">0.9614</td><td class="tc best">0.2327</td><td class="tc">0.8879</td><td class="tc best">0.4429</td><td class="tc best">0.9600</td></tr><tr class=""><td class="tl">GAT</td><td class="tc">0.6713</td><td class="tc">0.9606</td><td class="tc">0.2094</td><td class="tc best">0.9038</td><td class="tc">0.4236</td><td class="tc best">0.9600</td></tr><tr class=""><td class="tl">ConvNeXt</td><td class="tc">0.6569</td><td class="tc">0.9605</td><td class="tc">0.2126</td><td class="tc">0.8807</td><td class="tc">0.4221</td><td class="tc">0.9595</td></tr><tr class=""><td class="tl">CNN</td><td class="tc">0.6376</td><td class="tc">0.9577</td><td class="tc">0.1445</td><td class="tc">0.8964</td><td class="tc">0.3487</td><td class="tc">0.9574</td></tr><tr class=""><td class="tl">ConvNeXt V2</td><td class="tc">0.6231</td><td class="tc">0.9586</td><td class="tc">0.1680</td><td class="tc">0.8810</td><td class="tc">0.3741</td><td class="tc">0.9537</td></tr><tr class=""><td class="tl">mCNN</td><td class="tc">0.6212</td><td class="tc">0.9593</td><td class="tc">0.1848</td><td class="tc">0.8856</td><td class="tc">0.3925</td><td class="tc">0.9529</td></tr><tr class=""><td class="tl">BiLSTM</td><td class="tc">0.5959</td><td class="tc">0.9575</td><td class="tc">0.1490</td><td class="tc">0.8484</td><td class="tc">0.3450</td><td class="tc">0.9518</td></tr></tbody></table><div class="take" style="margin-top:18px"><p>Without the allele the classifiers are close: GATv2 and GAT lead at 0.673 and 0.671, the CNN is at 0.638, BiLSTM is last at 0.596.</p></div>
+<aside>This is experiment C with the allele hidden. The two graph attention models still lead, GATv2 at 0.6729 and GAT at 0.6713, ConvNeXt is at 0.6569, the CNN at 0.6376, ConvNeXt V2 and mCNN near 0.62 and BiLSTM last at 0.5959. The spread between classifiers is only about 0.08, much smaller than what the allele adds: with it the same models range from 0.762 to 0.865.</aside>
+</section>
+
+<section class="slide" id="s19r">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">C - Classifier · allele-reliant</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">C</div><p class="q">Given one-hot input, which classifier wins?</p></div>
+<table class="pt" style="font-size:27px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">Classifier</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">GATv2</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">GAT</td><td class="tc">0.8606</td><td class="tc">0.9781</td><td class="tc">0.6188</td><td class="tc">0.8960</td><td class="tc">0.7349</td><td class="tc">0.9854</td></tr><tr class=""><td class="tl">CNN</td><td class="tc">0.8260</td><td class="tc">0.9730</td><td class="tc">0.4974</td><td class="tc best">0.9011</td><td class="tc">0.6580</td><td class="tc">0.9822</td></tr><tr class=""><td class="tl">ConvNeXt</td><td class="tc">0.8114</td><td class="tc">0.9722</td><td class="tc">0.4811</td><td class="tc">0.8964</td><td class="tc">0.6455</td><td class="tc">0.9801</td></tr><tr class=""><td class="tl">ConvNeXt V2</td><td class="tc">0.8014</td><td class="tc">0.9708</td><td class="tc">0.4511</td><td class="tc">0.8949</td><td class="tc">0.6230</td><td class="tc">0.9786</td></tr><tr class=""><td class="tl">mCNN</td><td class="tc">0.7622</td><td class="tc">0.9679</td><td class="tc">0.3799</td><td class="tc">0.8989</td><td class="tc">0.5726</td><td class="tc">0.9737</td></tr><tr class=""><td class="tl">BiLSTM</td><td class="tc">0.7615</td><td class="tc">0.9674</td><td class="tc">0.3690</td><td class="tc">0.8966</td><td class="tc">0.5636</td><td class="tc">0.9737</td></tr></tbody></table><div class="take" style="margin-top:18px"><p><b>Graph attention wins:</b> AUPRC 0.8648 for GATv2 against 0.8260 for the CNN; mCNN and BiLSTM are weakest at 0.762. Accuracy hardly separates them: all-negative already scores 0.952.</p></div><p class="fn">HGAT 0.856 and HGATv2 0.860 AUPRC in an earlier run on the same data.</p>
+<aside>Experiment C runs every classifier on one-hot input, with and without the allele. With the allele, graph attention leads: GATv2 at 0.865 and GAT at 0.861. The two heterogeneous variants that add the groove residues as nodes, HGAT and HGATv2, reach 0.856 and 0.860 in an earlier run on the same data. GATv2 leads GAT by 0.004, which is smaller than the seed-to-seed spread, so I do not claim dynamic attention is better, only at least as good. The CNN follows at 0.826, then ConvNeXt, ConvNeXt V2, and the weakest two, mCNN and BiLSTM, both at 0.762, about 0.10 below GATv2. mCNN is the architecture the project is named after, and it is among the weakest. Look at the accuracy column: it only runs from 0.967 to 0.979, while a model that says no to everything already scores 0.952, which is why I report AUPRC and recall at 90 percent precision instead.</aside>
+</section>
+
+<!-- 20 · D -->
+<section class="slide" id="s20">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">D - Decoy definition</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">D</div><p class="q">Does the choice of negative set decide the score?</p></div>
+<table style="font-size:30px;margin-top:14px"><thead><tr><th class="tl" style="width:40%">AUPRC · GATv2, allele-reliant</th><th class="tc" style="width:20%">Tested on N1</th><th class="tc" style="width:20%">Tested on N2</th><th class="tc" style="width:20%">Tested on N3</th></tr></thead><tbody><tr class=""><td class="tl ">Trained on N1 · random from proteome</td><td class="tc ">0.852</td><td class="tc ">0.861</td><td class="tc ">0.567</td></tr><tr class=""><td class="tl ">Trained on N2 · same source protein</td><td class="tc best">0.855</td><td class="tc best">0.867</td><td class="tc ">0.578</td></tr><tr class=""><td class="tl ">Trained on N3 · shuffled positive</td><td class="tc ">0.741</td><td class="tc ">0.758</td><td class="tc best">0.638</td></tr></tbody></table><div class="stats"><div class="stat"><p class="sn">0.867 → 0.578</p><p>trained on N2: tested on N2, then on N3</p></div><div class="stat"><p class="sn" style="color:#B3202C">−0.29</p><p>one decoy type overstates the score</p></div><div class="stat"><p class="sn">0.758 / 0.638</p><p>trained on N3: N2 and N3 tests</p></div></div><p class="foot2" style="margin-top:18px">Chance is 0.048 on N1 and N2, 0.047 on N3. Training on shuffled decoys costs 0.11 on N2 but gains 0.06 on N3.</p>
+<aside>Experiment D answers the first gap from the introduction. Rows are the decoy type used for training, columns the type used for testing, with GATv2 on one-hot input and the allele. Look at the N3 column, the shuffled peptides, where only position separates positives from decoys. A model trained on N1 or N2 drops from about 0.86 to 0.57 or 0.58 there. So if you test on a single decoy type, the score can be overstated by about 0.29. Training on N3 is the most robust choice, 0.758 on N2 and 0.638 on N3, but it costs 0.11 on N2. Since every paper defines negatives differently, scores across tools are not comparable.</aside>
+</section>
+
+<!-- 21 · E -->
+<section class="slide" id="s21">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">E - Allele encoding</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">E</div><p class="q">How much is allele information worth, and which encoding generalises?</p></div>
+<table class="pt dense" style="font-size:26px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">Allele encoding · test set</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">No allele · held-out proteins</td><td class="tc">0.6729</td><td class="tc">0.9614</td><td class="tc">0.2327</td><td class="tc">0.8879</td><td class="tc">0.4429</td><td class="tc">0.9600</td></tr><tr class=""><td class="tl">No allele · unseen alleles</td><td class="tc">0.4783</td><td class="tc">0.9562</td><td class="tc">0.1415</td><td class="tc">0.7952</td><td class="tc">0.3237</td><td class="tc">0.9112</td></tr><tr class=""><td class="tl">Allele identity · held-out proteins</td><td class="tc">0.8637</td><td class="tc">0.9787</td><td class="tc">0.6348</td><td class="tc best">0.8962</td><td class="tc">0.7436</td><td class="tc">0.9860</td></tr><tr class=""><td class="tl">Allele identity · unseen alleles</td><td class="tc">0.3241</td><td class="tc">0.9530</td><td class="tc">0.0930</td><td class="tc">0.6057</td><td class="tc">0.2305</td><td class="tc">0.8470</td></tr><tr class=""><td class="tl">Pseudosequence · held-out proteins</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">Pseudosequence · unseen alleles</td><td class="tc">0.5469</td><td class="tc">0.9619</td><td class="tc">0.2889</td><td class="tc">0.8078</td><td class="tc">0.4702</td><td class="tc">0.9198</td></tr></tbody></table><div class="stats" style="margin-top:22px"><div class="stat"><p class="sn">+0.192</p><p>knowing the allele</p></div><div class="stat"><p class="sn">+0.069</p><p>pseudosequence vs none, unseen alleles</p></div><div class="stat"><p class="sn" style="color:#B3202C">−0.154</p><p>identity vs none, unseen alleles</p></div></div><p class="fn" style="margin-top:14px">Identity memorises the 34 training alleles; the pseudosequence describes the groove, so it transfers.</p>
+<aside>Experiment E. Same peptides, same GATv2, only what the model is told about the allele changes: nothing, a learned identity embedding, or the 34-residue pseudosequence. The test sets are held-out proteins on the 34 training alleles, and three alleles never seen in training, B*27:05, B*44:03 and A*29:02, with 577 positives. Knowing the allele is worth plus 0.192. On seen alleles identity and pseudosequence tie at 0.864 and 0.865. On unseen alleles they split: the pseudosequence reaches 0.547, above no allele information at 0.478, while the identity embedding falls to 0.324, below the model that knows nothing, because for a new allele it has no learned embedding. The pseudosequence describes the groove itself, so it transfers.</aside>
+</section>
+
+<!-- 22 · F -->
+<section class="slide" id="s22">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">F - Data after the cut-off</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">F</div><p class="q">Does performance hold on studies published after the cut-off?</p></div>
+<table class="pt dense" style="font-size:26px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">Model · test set</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">Logistic regression, reliant (floor) · held-out proteins</td><td class="tc">0.5628</td><td class="tc">0.9555</td><td class="tc">0.0981</td><td class="tc">0.8465</td><td class="tc">0.2802</td><td class="tc">0.9485</td></tr><tr class=""><td class="tl">Logistic regression, reliant (floor) · after cut-off</td><td class="tc">0.4140</td><td class="tc">0.9385</td><td class="tc">0.0435</td><td class="tc">0.8657</td><td class="tc">0.1862</td><td class="tc">0.8881</td></tr><tr class=""><td class="tl">GATv2, allele-free · held-out proteins</td><td class="tc">0.6729</td><td class="tc">0.9614</td><td class="tc">0.2327</td><td class="tc">0.8879</td><td class="tc">0.4429</td><td class="tc">0.9600</td></tr><tr class=""><td class="tl">GATv2, allele-free · after cut-off</td><td class="tc">0.4901</td><td class="tc">0.9409</td><td class="tc">0.0980</td><td class="tc">0.8086</td><td class="tc">0.2685</td><td class="tc">0.9013</td></tr><tr class=""><td class="tl">GATv2, allele-reliant · held-out proteins</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc best">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">GATv2, allele-reliant · after cut-off</td><td class="tc">0.6731</td><td class="tc">0.9505</td><td class="tc">0.2735</td><td class="tc">0.8496</td><td class="tc">0.4653</td><td class="tc">0.9419</td></tr></tbody></table><div class="take" style="margin-top:14px"><p>Every model loses 0.15 to 0.19 AUPRC and the ranking is unchanged. <b>Caveat:</b> only 245 positives from 5 alleles; chance is 0.064.</p></div><p class="fn">Sensitivity, precision, accuracy and MCC use the threshold that gives 90 % precision on validation; "-" means that precision was not reached in every seed. Best of each column in bold.</p>
+<aside>Experiment F tests on studies published after the cut-off date. Every model loses between 0.15 and 0.19 and the ranking does not change, so this is not a broken model but a hard problem on data unlike the training set. GATv2 with the allele falls from 0.865 to 0.673, still 0.26 above the logistic regression floor at 0.414, and far above the chance level of 0.064. But I must state the limitation: the post-cut-off set has only 245 positives and 5 alleles, so it measures a few specific experiments, not new data in general.</aside>
+</section>
+
+<!-- 23 · G -->
+<section class="slide" id="s23">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">G - Anchor rediscovery</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">G</div><p class="q">Is the model learning presentation biology, or dataset artefacts?</p></div>
+<table style="font-size:28px;margin-top:14px"><thead><tr><th class="tl" style="width:44%">Allele</th><th class="tc" style="width:30%">Top-2 positions</th><th class="tc" style="width:26%">Spearman ρ</th></tr></thead><tbody><tr class=""><td class="tl ">HLA-A*02:01</td><td class="tc ">P2, P9</td><td class="tc ">0.91</td></tr><tr class=""><td class="tl ">HLA-B*07:02</td><td class="tc ">P2, P9</td><td class="tc ">0.95</td></tr><tr class=""><td class="tl ">HLA-A*24:02</td><td class="tc ">P2, P9</td><td class="tc ">0.69</td></tr><tr class="hl"><td class="tl ">HLA-C*05:01 · exception</td><td class="tc ">P3, P9</td><td class="tc ">0.96</td></tr><tr class="hl"><td class="tl ">HLA-C*04:01 · exception</td><td class="tc ">P3, P9</td><td class="tc ">0.82</td></tr></tbody></table><div class="stats"><div class="stat"><p class="sn">21 / 23</p><p>alleles with top-2 exactly P2 and P9</p></div><div class="stat"><p class="sn">3 / 3</p><p>seeds give the same two exceptions</p></div><div class="stat"><p class="sn">ρ 0.37 to 1.00</p><p>importance vs motif information</p></div></div><p class="foot2" style="margin-top:18px">P2 and P9 are not in the labels, the features or the loss, yet they come out on top for almost every allele.</p>
+<aside>Experiment G measures the importance of each position by mutating that position and seeing how far the score drops, with GATv2 on one-hot input and the allele. Across the 23 alleles tested, the two most important positions are P2 and P9 for 21, and this is the same in all three seeds. The two exceptions are HLA-C*04:01 and HLA-C*05:01, where P3 ranks above P2; both are HLA-C alleles. The Spearman correlation between learned importance and the information content of the motif in the training set is mostly above 0.8 and ranges from 0.37 to 1.00; the table shows the mean over three seeds. The anchor positions are not in the labels, not in the features, not in the loss, and still come out on top.</aside>
+</section>
+
+<!-- 24 · H -->
+<section class="slide" id="s24">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">H - Study leakage</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">H</div><p class="q">How much survives when the test studies were never seen in training?</p></div>
+<table class="pt" style="font-size:27px;margin-top:14px"><thead><tr><th class="tl" style="width:34%">GATv2, allele-reliant</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">Held-out proteins</td><td class="tc best">0.8648</td><td class="tc">0.9788</td><td class="tc best">0.6367</td><td class="tc best">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">Unseen studies</td><td class="tc">0.6932</td><td class="tc best">0.9842</td><td class="tc">0.4755</td><td class="tc">0.7971</td><td class="tc">0.6073</td><td class="tc">0.9705</td></tr></tbody></table><div class="bars" style="margin-top:22px"><div class="bar" style="margin-bottom:20px"><p class="bl">Held-out proteins</p><div class="bt" style="height:44px"><div class="bf" style="width:86.5%;height:44px;background:#0055A4"></div><div class="bc" style="left:4.8%;height:60px"></div></div><p class="bv">0.865</p></div><div class="bar" style="margin-bottom:20px"><p class="bl">After the cut-off</p><div class="bt" style="height:44px"><div class="bf" style="width:67.3%;height:44px;background:#4F7C8F"></div><div class="bc" style="left:6.4%;height:60px"></div></div><p class="bv">0.673</p></div><div class="bar" style="margin-bottom:20px"><p class="bl">Unseen studies</p><div class="bt" style="height:44px"><div class="bf" style="width:69.3%;height:44px;background:#2C7A4B"></div><div class="bc" style="left:2.4%;height:60px"></div></div><p class="bv">0.693</p></div><div class="bar" style="margin-bottom:20px"><p class="bl">Unseen alleles</p><div class="bt" style="height:44px"><div class="bf" style="width:54.7%;height:44px;background:#7B2D8E"></div><div class="bc" style="left:4.9%;height:60px"></div></div><p class="bv">0.547</p></div><p class="bn"><span class="bcd"></span> chance level of each set (AUPRC)</p></div><div class="take" style="margin-top:14px"><p>Held-out studies cost 0.17 AUPRC. Across the four settings the score spans 0.55 to 0.87: <b>it depends on the split you choose.</b></p></div>
+<aside>Experiment H is the hardest of the study-level splits. I hold out whole studies, because splitting by protein still lets the same lab, the same cell line and the same instrument appear on both sides. The unseen-study test has 856 positives. The score of GATv2 with the allele falls from 0.865 on held-out proteins to 0.693 on unseen studies. Note also that chance on this set is much lower, 0.024. The bars put all four test settings side by side: held-out proteins, studies after the cut-off, unseen studies and unseen alleles. They stack, so the number you publish depends entirely on which split you choose; each harder split costs between 0.17 and 0.32.</aside>
+</section>
+
+<!-- 25 · L -->
+<section class="slide" id="s25">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">L - Leave-one-allele-out</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">L</div><p class="q">What is the price of an allele the model has never seen?</p></div>
+<table style="font-size:28px;margin-top:14px"><thead><tr><th class="tl" style="width:46%">Allele class (n) · AUPRC</th><th class="tc" style="width:18%">No allele</th><th class="tc" style="width:18%">Identity</th><th class="tc" style="width:18%">Pseudosequence</th></tr></thead><tbody><tr class=""><td class="tl ">Twin · ≤ 2 groove differences (5)</td><td class="tc ">0.591</td><td class="tc ">0.538</td><td class="tc best">0.738</td></tr><tr class=""><td class="tl ">Intermediate · 3 to 4 (12)</td><td class="tc ">0.576</td><td class="tc ">0.447</td><td class="tc best">0.717</td></tr><tr class=""><td class="tl ">Isolated · 6 or more (6)</td><td class="tc ">0.529</td><td class="tc ">0.441</td><td class="tc best">0.561</td></tr><tr class="hl"><td class="tl ">All 23 alleles, unseen</td><td class="tc ">0.567</td><td class="tc ">0.465</td><td class="tc best">0.681</td></tr><tr class="pend"><td class="tl ">Same alleles, seen in training</td><td class="tc ">0.668</td><td class="tc ">0.873</td><td class="tc best">0.873</td></tr></tbody></table><div class="stats"><div class="stat"><p class="sn">−0.19</p><p>price of an unseen allele, pseudosequence</p></div><div class="stat"><p class="sn" style="color:#B3202C">−0.41</p><p>price of an unseen allele, identity</p></div><div class="stat"><p class="sn">+0.15 / +0.03</p><p>pseudosequence gain: twin vs isolated</p></div></div>
+<aside>Experiment L goes further than E. For each of 23 alleles in turn, the allele is removed from training, positives and decoys, and the model is tested on that allele in held-out proteins. The same allele is also tested by a model that did train on it, so each allele has an unseen and a seen score. Averaged over the 23 alleles, the pseudosequence reaches 0.681 on an unseen allele against 0.873 when seen, a price of 0.19, while the identity model falls from 0.873 to 0.465 because the new allele has only an average embedding. Alleles are grouped by how many of the 34 groove residues differ from their nearest neighbour in the panel. The pseudosequence gains about 0.15 over no allele information for twins, 0.14 for intermediate alleles and only 0.03 for isolated alleles, where there is no close relative to borrow from.</aside>
+</section>
+
+<section class="slide" id="s25a">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">T - Hyperparameters: depth and heads</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">T</div><p class="q">How deep and how wide must the attention be?</p></div>
+<table class="pt dense" style="font-size:24px;margin-top:10px"><thead><tr><th class="tl" style="width:34%">Number of Layers</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">1</td><td class="tc">0.8643</td><td class="tc">0.9786</td><td class="tc">0.6357</td><td class="tc">0.8905</td><td class="tc">0.7426</td><td class="tc">0.9857</td></tr><tr class=""><td class="tl">2</td><td class="tc">0.8631</td><td class="tc">0.9779</td><td class="tc">0.6113</td><td class="tc best">0.8996</td><td class="tc">0.7317</td><td class="tc">0.9859</td></tr><tr class="dflt"><td class="tl">3 (default)</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">4</td><td class="tc">0.8562</td><td class="tc">0.9776</td><td class="tc">0.6086</td><td class="tc">0.8949</td><td class="tc">0.7278</td><td class="tc">0.9843</td></tr></tbody></table><table class="pt dense" style="font-size:24px;margin-top:46px"><thead><tr><th class="tl" style="width:34%">Number of Heads</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">1</td><td class="tc">0.8564</td><td class="tc">0.9781</td><td class="tc">0.6281</td><td class="tc">0.8862</td><td class="tc">0.7359</td><td class="tc">0.9852</td></tr><tr class=""><td class="tl">2</td><td class="tc">0.8559</td><td class="tc">0.9772</td><td class="tc">0.5969</td><td class="tc">0.8990</td><td class="tc">0.7218</td><td class="tc">0.9849</td></tr><tr class="dflt"><td class="tl">4 (default)</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">8</td><td class="tc">0.8625</td><td class="tc">0.9775</td><td class="tc">0.6027</td><td class="tc best">0.8991</td><td class="tc">0.7260</td><td class="tc">0.9859</td></tr></tbody></table><div class="take" style="margin-top:14px"><p>Depth 1 to 3 and 4 to 8 heads are equivalent within 0.004 AUPRC. Four layers, or one or two heads, lose about 0.009.</p></div>
+<aside>This is the first of four slides on the GATv2 hyperparameter sweep, experiment T. One parameter changes at a time and the rest stay at the default: 3 layers, 4 heads. Depth hardly matters: 1, 2 and 3 layers give 0.8643, 0.8631 and 0.8648, and only 4 layers loses about 0.009. For heads, 4 and 8 are equal, 0.8648 and 0.8625, while 1 or 2 heads lose about 0.009. Since the peptide has only 9 positions plus one allele node, a shallow network is already enough.</aside>
+</section>
+
+<section class="slide" id="s25b">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">T - Hyperparameters: model width and window</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">T</div><p class="q">How wide is the model, and how far must a position reach?</p></div>
+<table class="pt dense" style="font-size:24px;margin-top:10px"><thead><tr><th class="tl" style="width:34%">Model Width (d_model)</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">32</td><td class="tc">0.8564</td><td class="tc">0.9773</td><td class="tc">0.6033</td><td class="tc">0.8943</td><td class="tc">0.7237</td><td class="tc">0.9852</td></tr><tr class="dflt"><td class="tl">64 (default)</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc best">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">128</td><td class="tc">0.8526</td><td class="tc">0.9771</td><td class="tc">0.6006</td><td class="tc">0.8925</td><td class="tc">0.7210</td><td class="tc">0.9850</td></tr><tr class=""><td class="tl">256</td><td class="tc">0.7960</td><td class="tc">0.9709</td><td class="tc">0.4538</td><td class="tc">0.8917</td><td class="tc">0.6247</td><td class="tc">0.9803</td></tr></tbody></table><table class="pt dense" style="font-size:24px;margin-top:46px"><thead><tr><th class="tl" style="width:34%">Attention Window</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">1</td><td class="tc best">0.8658</td><td class="tc">0.9783</td><td class="tc">0.6266</td><td class="tc">0.8939</td><td class="tc">0.7381</td><td class="tc best">0.9863</td></tr><tr class="dflt"><td class="tl">2 (default)</td><td class="tc">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc">0.9861</td></tr><tr class=""><td class="tl">4</td><td class="tc">0.8541</td><td class="tc">0.9778</td><td class="tc">0.6204</td><td class="tc">0.8872</td><td class="tc">0.7315</td><td class="tc">0.9852</td></tr><tr class=""><td class="tl">8</td><td class="tc">0.8639</td><td class="tc">0.9781</td><td class="tc">0.6174</td><td class="tc best">0.8995</td><td class="tc">0.7347</td><td class="tc">0.9857</td></tr></tbody></table><div class="take" style="margin-top:14px"><p><b>d_model 64 is the sweet spot</b>: 256 collapses to 0.7960 with a large seed spread. The attention window barely matters, 1 to 8 within 0.011.</p></div>
+<aside>The second slide covers the model width and the attention window. A width of 64 gives 0.8648; going down to 32 loses 0.008, up to 128 loses 0.012, and 256 collapses to 0.7960 with a seed standard deviation of 0.035, so the larger model is unstable on this amount of data. The window is the maximum distance between two peptide positions that are connected: 1, 2 and 8 are all within the seed spread, and only 4 is a little lower at 0.8541. A window of 1 already works, which suggests that the allele node, connected to every position, carries most of the long-range information.</aside>
+</section>
+
+<section class="slide" id="s25c">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">T - Hyperparameters: attention dropout and head width</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">T</div><p class="q">Does extra regularisation help?</p></div>
+<table class="pt dense" style="font-size:27px;margin-top:10px"><thead><tr><th class="tl" style="width:34%">Attention Dropout</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">0.0</td><td class="tc">0.8607</td><td class="tc">0.9782</td><td class="tc">0.6223</td><td class="tc">0.8948</td><td class="tc">0.7364</td><td class="tc">0.9855</td></tr><tr class="dflt"><td class="tl">0.1 (default)</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">0.2</td><td class="tc">0.8594</td><td class="tc">0.9775</td><td class="tc">0.6026</td><td class="tc best">0.8995</td><td class="tc">0.7260</td><td class="tc">0.9854</td></tr><tr class=""><td class="tl">0.3</td><td class="tc">0.8614</td><td class="tc">0.9780</td><td class="tc">0.6194</td><td class="tc">0.8949</td><td class="tc">0.7338</td><td class="tc">0.9857</td></tr></tbody></table><table class="pt dense" style="font-size:27px;margin-top:60px"><thead><tr><th class="tl" style="width:34%">Head Hidden Units</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">64</td><td class="tc">0.8567</td><td class="tc">0.9766</td><td class="tc">0.5816</td><td class="tc best">0.9001</td><td class="tc">0.7129</td><td class="tc">0.9854</td></tr><tr class="dflt"><td class="tl">128 (default)</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">256</td><td class="tc">0.8621</td><td class="tc">0.9781</td><td class="tc">0.6196</td><td class="tc">0.8953</td><td class="tc">0.7350</td><td class="tc">0.9857</td></tr></tbody></table><div class="take" style="margin-top:14px"><p>Regularisation barely matters: every variant is within 0.008 AUPRC of the default.</p></div>
+<aside>The third slide covers dropout on the attention weights and the width of the hidden layer in the final MLP head. Every variant stays within 0.008 of the default, and most are within the seed spread, so the model is not sensitive to regularisation. The default is at or near the top of each group.</aside>
+</section>
+
+<section class="slide" id="s25d">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">T - Hyperparameters: optimisation</h2><hr class="rule" style="margin-bottom:14px">
+<div class="eh"><div class="chip">T</div><p class="q">How sensitive is training to the learning rate and weight decay?</p></div>
+<table class="pt dense" style="font-size:24px;margin-top:10px"><thead><tr><th class="tl" style="width:34%">Learning Rate</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class=""><td class="tl">0.0005</td><td class="tc">0.8663</td><td class="tc">0.9785</td><td class="tc">0.6322</td><td class="tc">0.8919</td><td class="tc">0.7410</td><td class="tc">0.9862</td></tr><tr class=""><td class="tl">0.001</td><td class="tc best">0.8689</td><td class="tc best">0.9791</td><td class="tc best">0.6438</td><td class="tc">0.8942</td><td class="tc best">0.7493</td><td class="tc best">0.9863</td></tr><tr class="dflt"><td class="tl">0.002 (default)</td><td class="tc">0.8648</td><td class="tc">0.9788</td><td class="tc">0.6367</td><td class="tc best">0.8953</td><td class="tc">0.7450</td><td class="tc">0.9861</td></tr><tr class=""><td class="tl">0.005</td><td class="tc">0.8341</td><td class="tc">0.9749</td><td class="tc">0.5490</td><td class="tc">0.8913</td><td class="tc">0.6882</td><td class="tc">0.9830</td></tr></tbody></table><table class="pt dense" style="font-size:24px;margin-top:46px"><thead><tr><th class="tl" style="width:34%">Weight Decay</th><th class="tc" style="width:11%">AUPRC</th><th class="tc" style="width:11%">Accuracy</th><th class="tc" style="width:11%">Sensitivity</th><th class="tc" style="width:11%">Precision</th><th class="tc" style="width:11%">MCC</th><th class="tc" style="width:11%">AUC</th></tr></thead><tbody><tr class="dflt"><td class="tl">0 (default)</td><td class="tc best">0.8648</td><td class="tc best">0.9788</td><td class="tc best">0.6367</td><td class="tc">0.8953</td><td class="tc best">0.7450</td><td class="tc best">0.9861</td></tr><tr class=""><td class="tl">1e-4</td><td class="tc">0.8530</td><td class="tc">0.9767</td><td class="tc">0.5835</td><td class="tc best">0.9007</td><td class="tc">0.7143</td><td class="tc">0.9849</td></tr><tr class=""><td class="tl">1e-3</td><td class="tc">0.8052</td><td class="tc">0.9709</td><td class="tc">0.4505</td><td class="tc">0.8969</td><td class="tc">0.6243</td><td class="tc">0.9802</td></tr></tbody></table><div class="take" style="margin-top:14px"><p>A learning rate of 0.001 is the best of the sweep (0.8689, +0.004, about one seed s.d.). 0.005 loses 0.03 and weight decay hurts. <b>No setting beats the default by more than 0.004.</b></p></div>
+<aside>The last slide covers optimisation. The best AUPRC of the whole sweep is a learning rate of 0.001 at 0.8689, only 0.004 above the default of 0.002, which is about one seed standard deviation, so I treat it as a tie. A learning rate of 0.005 loses 0.03. Weight decay only hurts: 0.0001 loses 0.012 and 0.001 drops to 0.8052. Taken together, the default configuration is within 0.004 of the best setting in the sweep, so I keep it for all other experiments.</aside>
+</section>
+
+<!-- 26 · Divider 4 -->
+<section class="slide div" id="s26">
+<div class="bar"></div>
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<h1 class="dt">Part 4 - Discussion and conclusion</h1><hr class="drule"><p class="dsub">Why a frozen PLM does not help 9-mers · limitations · what comes next</p>
+<aside>Part four: why a frozen PLM does not help for 9-mers, the limitations, and the next step.</aside>
+</section>
+
+<!-- 27 · Why -->
+<section class="slide" id="s27">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Why a frozen PLM does not help 9-mers</h2><hr class="rule">
+<div class="nums">
+<div class="num"><div class="nn" style="background:#0055A4">1</div><div><h3>One-hot already describes a 9-mer completely</h3><p>Nine positions × twenty letters is the whole peptide. A PLM can only re-encode it.</p></div></div>
+<div class="num"><div class="nn" style="background:#D97706">2</div><div><h3>ESM-2 and ESM C were trained on whole proteins</h3><p>Nine free residues are far outside that distribution, with no context to attend to.</p></div></div>
+<div class="num"><div class="nn" style="background:#2C7A4B">3</div><div><h3>The training objective is the wrong one</h3><p>It learns an evolutionary signal. Presentation is physicochemical fit into pockets B and F.</p></div></div>
+</div>
+<div class="cards">
+<div class="card"><h3>Size is not the explanation</h3><p>ESM-2 150M 0.852, 650M 0.854. ESM C 300M 0.814, 600M 0.808. A bigger model is not better.</p></div>
+<div class="card"><h3>But the PLM is not useless</h3><p>A linear model reaches 0.572 on ESM C embeddings and 0.105 on AA composition. It captures real chemistry.</p></div>
+</div>
+<aside>Three reasons, in order of importance. One, one-hot already describes a 9-residue peptide completely: nine positions times twenty letters is all the information, and a PLM only re-encodes it. Two, ESM-2 and ESM C are trained on whole proteins of hundreds of residues, and nine free-floating residues lie far outside that distribution. Three, the training objective is wrong: these models learn an evolutionary signal, while presentation is a physico-chemical fit into pockets B and F. Model size is not the explanation: with GATv2, ESM-2 scores 0.852 at 150 million parameters and 0.854 at 650 million, and ESM C scores 0.814 at 300 million and 0.808 at 600 million. But the PLM is not useless: a plain linear model reaches 0.572 on ESM C embeddings, while on amino-acid composition it reaches only 0.105.</aside>
+</section>
+
+<!-- 28 · Limitations -->
+<section class="slide" id="s28">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Limitations</h2><hr class="rule">
+<div class="nums lim" style="margin-top:50px;gap:70px">
+<div class="num"><div class="nn" style="background:#B3202C">1</div><div><h3>Decoys are not verified negatives</h3><p>Mass spectrometry cannot prove absence. Experiment D shows this choice moves the score by up to 0.29.</p></div></div>
+<div class="num"><div class="nn" style="background:#B3202C">2</div><div><h3>The conclusion is about a FROZEN PLM</h3><p>MUNIS fine-tunes ESM-2 end to end. We claim only that a frozen PLM does not help.</p></div></div>
+<div class="num"><div class="nn" style="background:#B3202C">3</div><div><h3>The special test sets are small</h3><p>Unseen alleles: 3 alleles, and B*27:05 supplies 292 of the 577 positives. After the cut-off: 245 positives, 5 alleles.</p></div></div>
+</div>
+<aside>I give only the three most important limitations. One, negatives are decoys, not confirmed non-ligands, and experiment D shows that choice moves the score by up to 0.29. Two, my conclusion holds only for a frozen PLM: MUNIS fine-tunes ESM-2 end to end and also feeds in the alpha-1 alpha-2 domains. Three, the two special test sets are small. The unseen-allele set has only three alleles, and B*27:05 supplies 292 of its 577 positives, so it is close to a single-allele test. The set after the cut-off has 245 positives and five alleles. The classifier results use one-hot input, so the ESM C result is the comparison on GATv2 only.</aside>
+</section>
+
+<!-- 29 · Conclusions -->
+<section class="slide" id="s29">
+<img class="logo" src="assets/yzu-logo.png" alt="">
+<p class="foot l">Cao Tien Anh · s1156052 · Computational Biology · Yuan Ze University</p><p class="foot r pg"></p>
+<h2 class="t">Conclusions and next steps</h2><hr class="rule">
+<div class="concl">
+<div class="cl">
+<p class="kk">THREE TAKE-HOME MESSAGES</p>
+<div class="num sm"><div class="nn" style="background:#0055A4">1</div><div><h3>Splitting by source protein is the right unit</h3><p>It removes the leakage a peptide-level split leaves behind.</p></div></div>
+<div class="num sm"><div class="nn" style="background:#D97706">2</div><div><h3>A frozen PLM does not help 9-mers, and a bigger one does not help more</h3><p>On the same GATv2: one-hot 0.863, ESM-2 0.854, ESM C 0.808. 150M to 650M moves nothing.</p></div></div>
+<div class="num sm"><div class="nn" style="background:#2C7A4B">3</div><div><h3>Architecture, allele encoding and evaluation design matter more than representation</h3><p>Classifier moves the score by 0.10; the allele by 0.19; the decoy type by 0.29; the split by up to 0.32.</p></div></div>
+</div>
+<div class="cr">
+<p class="kk">NEXT STEPS</p>
+<div class="step2"><h3>Benchmark against NetMHCpan-4.1 and MHCflurry 2.0</h3><p>On the same held-out test proteins.</p></div>
+<div class="step2"><h3>Extend to lengths 8, 10 and 11</h3><p>The collection step already keeps them.</p></div>
+</div>
+</div>
+<aside>My conclusion is not a better tool, but three lessons about method. One, splitting by source protein is the right unit for this problem. Two, a frozen PLM does not help for 9-mers, and a bigger model does not help more: on the same GATv2, one-hot reaches 0.863 AUPRC, ESM-2 0.854 and ESM C 0.808. Three, architecture, allele encoding and evaluation design matter more than representation: the classifier moves the score by about 0.10, knowing the allele by about 0.19, the decoy type by 0.29 and the choice of split by up to 0.32. The next steps are to benchmark against NetMHCpan and MHCflurry on the same test proteins, and to extend to the other peptide lengths. That is all from me; I welcome your questions.</aside>
+</section>
+
+<!-- SLIDES-END -->
+</div>
+
+<div id="prog"></div>
+<div id="ui"><button id="bp" aria-label="Previous slide">‹</button><span id="count"></span><button id="bn" aria-label="Next slide">›</button><button id="bf" aria-label="Fullscreen" title="Fullscreen (F)">⛶</button></div>
+<div id="notes"></div>
+
+<script>
+(function(){
+  var W=1920,H=1080,stage=document.getElementById('stage');
+  var slides=[].slice.call(stage.querySelectorAll('.slide'));
+  var notes=document.getElementById('notes'),count=document.getElementById('count'),prog=document.getElementById('prog');
+  var cur=0,idle;
+
+  function fit(){
+    var el=document.documentElement;
+    var s=Math.min(el.clientWidth/W,el.clientHeight/H);
+    stage.style.transform='translate(-50%,-50%) scale('+s+')';
+  }
+  function go(n,noHash){
+    cur=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach(function(el,i){el.classList.toggle('active',i===cur)});
+    var a=slides[cur].querySelector('aside');
+    notes.textContent=a?a.textContent:'';
+    count.textContent=(cur+1)+' / '+slides.length;
+    prog.style.width=((cur+1)/slides.length*100)+'%';
+    if(!noHash)history.replaceState(null,'','#'+(cur+1));
+  }
+  function wake(){
+    document.body.classList.add('show');clearTimeout(idle);
+    idle=setTimeout(function(){document.body.classList.remove('show')},2200);
+  }
+  slides.forEach(function(el,i){
+    el.querySelectorAll('.pg').forEach(function(p){p.textContent=i+1});
+    var a=el.querySelector('aside');if(a)a.style.display='none';
+  });
+
+  window.addEventListener('resize',fit);
+  document.addEventListener('keydown',function(e){
+    if(e.metaKey||e.ctrlKey||e.altKey)return;
+    var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||k===' '||k==='Enter'){go(cur+1);e.preventDefault()}
+    else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){go(cur-1);e.preventDefault()}
+    else if(k==='Home')go(0);
+    else if(k==='End')go(slides.length-1);
+    else if(k==='n'||k==='N')document.body.classList.toggle('notes');
+    else if(k==='f'||k==='F')toggleFs();
+    wake();
+  });
+  document.addEventListener('mousemove',wake);
+  stage.addEventListener('click',function(e){
+    var r=stage.getBoundingClientRect();
+    go(e.clientX<r.left+r.width*0.25?cur-1:cur+1);wake();
+  });
+  var x0=null;
+  document.addEventListener('touchstart',function(e){x0=e.touches[0].clientX},{passive:true});
+  document.addEventListener('touchend',function(e){
+    if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;x0=null;
+    if(Math.abs(dx)>50)go(dx<0?cur+1:cur-1);
+  });
+  document.getElementById('bp').onclick=function(e){e.stopPropagation();go(cur-1)};
+  document.getElementById('bn').onclick=function(e){e.stopPropagation();go(cur+1)};
+  function toggleFs(){
+    if(document.fullscreenElement)document.exitFullscreen();
+    else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen();
+  }
+  document.getElementById('bf').onclick=function(e){e.stopPropagation();toggleFs()};
+  window.addEventListener('hashchange',function(){var n=parseInt(location.hash.slice(1),10);if(n)go(n-1,true)});
+
+  fit();
+  go((parseInt(location.hash.slice(1),10)||1)-1,true);
+  wake();
+})();
+</script>
+<script src="anim.js"></script>
+</body>
+</html>

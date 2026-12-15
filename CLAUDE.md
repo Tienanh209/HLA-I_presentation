@@ -35,6 +35,7 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
 - GitHub giữ lịch sử code. Google Drive (tài khoản Colab) lưu data, results, figures. Máy local không thấy `results/` và `figures/` trên Drive: dùng connector Google Drive, hoặc nhờ người dùng dán `tail` của train.log / metrics.csv / stats, hoặc gửi hình.
 
 ## Cấu trúc
+- `9mers/`: bản 9-mer (v1) đã lưu: bản thảo, slide, hình, và bản chụp mã v1 (`9mers/code`, commit 3c9ceaa). Không sửa; phần đang làm (v2, K, mô hình mới) ở gốc repo. Xem `9mers/README.md`.
 - `src/`: utils.py (đường dẫn project, log, seed, checkpoint, git hash, `load_secret`, metric nhị phân: AUROC/AUPR/F1)
   - `src/hla/`: lớp thí nghiệm Stage 1: settings.py (Config, mọi tham số), data.py (đọc parquet, pool, pseudosequence), features.py, plm.py
     (ESM-2 150M/650M, ESM C 300M/600M, ProtBert, ProtT5), nets.py (CNN, mCNN, BiLSTM, ConvNeXt, ConvNeXt V2, GAT, GATv2, HGAT, HGATv2, MLP), models.py (cú pháp tên mô hình
