@@ -13,6 +13,7 @@ Cách tính (nhớ nói trên slide):
   - Accuracy được suy ra từ precision, recall, n_pos, n_neg của chính hàng đó:
         TP = recall * n_pos;  FP = TP * (1 - precision) / precision;  TN = n_neg - FP;  accuracy = (TP + TN) / (n_pos + n_neg).
     Tập test có ~20 decoy mỗi dương (tỉ lệ 1:20), nên accuracy luôn cao (mô hình toàn "âm" đã đạt ~95%): đọc kèm cột chance.
+  - --op f1: dùng ngưỡng làm F1 lớn nhất trên validation thay cho ngưỡng precision 0,9; luôn xác định, kể cả mô hình yếu.
   - Nếu trên validation không có ngưỡng nào đạt precision 0,9 (mô hình yếu), precision, recall, accuracy để trống ("n/a");
     "(k/3)" nghĩa là chỉ k trên 3 seed có ngưỡng. Cột train_neg là loại decoy dùng để huấn luyện (khác nhau ở D).
   - L (leave-one-allele-out) chỉ có AUC và AUPRC (không lưu ngưỡng).
@@ -23,20 +24,28 @@ import os
 import numpy as np
 import pandas as pd
 
-METRICS = [("accuracy", "Accuracy"), ("precision", "Precision"), ("recall", "Recall"), ("auc", "AUC"), ("auprc", "AUPRC")]
+METRICS = [("accuracy", "Accuracy"), ("precision", "Precision"), ("recall", "Recall"), ("mcc", "MCC"), ("auc", "AUC"),
+           ("auprc", "AUPRC")]
 
 
-def derive(df):
-    """Thêm cột accuracy, precision, recall, auc, auprc cho từng hàng của metrics.csv."""
+def derive(df, op="p90"):
+    """Thêm cột accuracy, precision, recall, mcc, auc, auprc cho từng hàng của metrics.csv.
+    op = p90: ngưỡng precision >= 0,9 (thr_*, mcc); op = f1: ngưỡng F1 lớn nhất (f1_*), chỉ có ở run sau khi thêm cột này."""
     d = df.copy()
+    d["auc"] = d["auroc"]
+    if op == "f1":
+        for k in ("precision", "recall", "accuracy", "mcc"):
+            d[k] = d.get(f"f1_{k}", np.nan)
+        return d
     d["precision"], d["recall"] = d.get("thr_precision", np.nan), d.get("thr_recall", np.nan)
-    d["auc"], d["auprc"] = d["auroc"], d["auprc"]
-    tp = d.recall * d.n_pos
-    ok = d.precision > 0
-    fp = np.where(ok, tp * (1 - d.precision) / d.precision.where(ok, 1), np.nan)
-    tn = d.n_neg - fp
-    d["accuracy"] = (tp + tn) / (d.n_pos + d.n_neg)
-    d.loc[d.precision.isna() | d.recall.isna(), "accuracy"] = np.nan
+    if "thr_accuracy" in d:
+        d["accuracy"] = d["thr_accuracy"]
+    else:                                              # run cũ: suy ra từ precision, recall, n_pos, n_neg
+        tp = d.recall * d.n_pos
+        ok = d.precision > 0
+        fp = np.where(ok, tp * (1 - d.precision) / d.precision.where(ok, 1), np.nan)
+        d["accuracy"] = (tp + (d.n_neg - fp)) / (d.n_pos + d.n_neg)
+        d.loc[d.precision.isna() | d.recall.isna(), "accuracy"] = np.nan
     return d
 
 
@@ -75,7 +84,7 @@ def fmt(m, s, k=None, n=None):
 def pretty(T):
     P = T[["exp", "model", "train_neg", "allele", "test_set", "seeds"]].copy()
     for k, name in METRICS:
-        thr = k in ("accuracy", "precision", "recall")
+        thr = k in ("accuracy", "precision", "recall", "mcc")
         P[name] = [fmt(m, s, ts if thr else None, n) for m, s, ts, n in zip(T[k], T[k + "_sd"], T.thr_seeds, T.seeds)]
     P["chance"] = T.chance_auprc.round(3)
     return P
@@ -95,10 +104,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("run_dir", nargs="+")
     p.add_argument("--out")
+    p.add_argument("--op", choices=["p90", "f1"], default="p90", help="điểm làm việc để tính precision/recall/accuracy/MCC")
     a = p.parse_args()
     out = a.out or os.path.join(a.run_dir[0], "slides")
     os.makedirs(out, exist_ok=True)
-    d = derive(pd.concat([pd.read_csv(os.path.join(r, "metrics.csv")) for r in a.run_dir], ignore_index=True))
+    d = derive(pd.concat([pd.read_csv(os.path.join(r, "metrics.csv")) for r in a.run_dir], ignore_index=True), a.op)
     T = aggregate(d)
     T.round(4).to_csv(os.path.join(out, "slide_metrics.csv"), index=False)
     P = pretty(T)

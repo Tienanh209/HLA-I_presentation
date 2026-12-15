@@ -32,7 +32,17 @@ def point_metrics(y, s):
     return summarize(tp, fp)
 
 
-def evaluate(y, s, groups, rng, n_boot=200, thr=None):
+def at_threshold(y, s, thr):
+    """Precision, recall, accuracy, MCC khi dự đoán dương nếu điểm >= thr."""
+    pr = s >= thr
+    TP, FP = float((pr & (y == 1)).sum()), float((pr & (y == 0)).sum())
+    FN, TN = float((~pr & (y == 1)).sum()), float((~pr & (y == 0)).sum())
+    den = np.sqrt((TP + FP) * (TP + FN) * (TN + FP) * (TN + FN))
+    return dict(precision=TP / max(TP + FP, 1), recall=TP / max(TP + FN, 1), accuracy=(TP + TN) / len(y),
+                mcc=(TP * TN - FP * FN) / den if den > 0 else 0.0)
+
+
+def evaluate(y, s, groups, rng, n_boot=200, thr=None, thr_f1=None):
     """Chỉ số điểm + khoảng 95% bootstrap (lấy mẫu lại NHÓM peptide, không phải hàng)."""
     y = y.astype(float)
     au, ap, r90 = point_metrics(y, s)
@@ -45,14 +55,22 @@ def evaluate(y, s, groups, rng, n_boot=200, thr=None):
     out = dict(n_pos=int(y.sum()), n_neg=int(len(y) - y.sum()), chance_auprc=float(y.mean()),
                auroc=au, auroc_lo=lo[0], auroc_hi=hi[0], auprc=ap, auprc_lo=lo[1], auprc_hi=hi[1],
                rec90=r90, rec90_lo=lo[2], rec90_hi=hi[2])
-    if thr is not None and np.isfinite(thr):
-        pr = s >= thr
-        TP, FP = (pr & (y == 1)).sum(), (pr & (y == 0)).sum()
-        FN, TN = (~pr & (y == 1)).sum(), (~pr & (y == 0)).sum()
-        den = np.sqrt(float(TP + FP) * (TP + FN) * (TN + FP) * (TN + FN))
-        out.update(thr_precision=TP / max(TP + FP, 1), thr_recall=TP / max(TP + FN, 1),
-                   mcc=(TP * TN - FP * FN) / den if den > 0 else 0.0)
+    if thr is not None and np.isfinite(thr):                       # ngưỡng precision >= 0,9 chọn trên validation
+        m = at_threshold(y, s, thr)
+        out.update(thr_precision=m["precision"], thr_recall=m["recall"], thr_accuracy=m["accuracy"], mcc=m["mcc"])
+    if thr_f1 is not None and np.isfinite(thr_f1):                 # ngưỡng F1 lớn nhất chọn trên validation (luôn xác định)
+        m = at_threshold(y, s, thr_f1)
+        out.update(f1_precision=m["precision"], f1_recall=m["recall"], f1_accuracy=m["accuracy"], f1_mcc=m["mcc"])
     return out
+
+
+def threshold_f1(y, s):
+    """Ngưỡng điểm làm F1 lớn nhất (chọn trên validation). Xác định cho mọi mô hình, kể cả mô hình quá yếu để đạt precision 0,9."""
+    tp, fp, ss = curves(y.astype(float), s, np.ones(len(y)))
+    prec = tp / np.maximum(tp + fp, 1e-12)
+    rec = tp / max(tp[-1], 1e-12)
+    f1 = 2 * prec * rec / np.maximum(prec + rec, 1e-12)
+    return float(ss[int(np.argmax(f1))])
 
 
 def threshold_p90(y, s):

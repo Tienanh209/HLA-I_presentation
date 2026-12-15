@@ -4,8 +4,8 @@
 Mọi mô hình trong A, B, C chạy HAI phiên bản (hậu tố !free / !reliant): cột chênh (reliant - free)
 là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat, hgatv2 chỉ có !reliant (cần các nút của rãnh HLA).
 
-  A  Ablation 2x2: đầu vào (aac | PLM chính) x classifier (LR | main).
-       aac+LR, PLM+LR, aac+main, PLM+main (main = plm:<main>#<PLM chính>)
+  A  Ablation 2x2: đầu vào (aac | PLM chính) x classifier (LR | main), thêm one-hot+LR.
+       aac+LR, one-hot+LR, PLM+LR, aac+main, PLM+main (main = plm:<main>#<PLM chính>)
   B  Encoder peptide nào tốt nhất: cố định classifier (mặc định main), đổi encoder
        (one-hot, BLOSUM, ProtBert, ProtT5, ESM-2 150M/650M, ESM C 300M/600M; embedding từng vị trí).
        b_arch=mlp quay về thiết kế cũ (MLP; mean / từng vị trí / one-hot + từng vị trí).
@@ -54,6 +54,7 @@ def jobs_A(S) -> Iterator[Job]:
     tag, M = S.main_plm, S.cfg.main
     for m in FR:
         yield Job("A", f"lr:aac!{m}", sp, neg)                # aac + LR: chỉ thành phần acid amin
+        yield Job("A", f"lr:onehot!{m}", sp, neg)             # one-hot + LR: có vị trí nhưng không PLM, vẫn tuyến tính
         yield Job("A", f"lr:esmpos!{m}#{tag}", sp, neg)       # PLM + LR: embedding từng vị trí, vẫn tuyến tính
         yield Job("A", f"{M}!{m}#aac", sp, neg)               # aac + main: cùng mạng main nhưng đầu vào là aac
         yield Job("A", f"plm:{M}!{m}#{tag}", sp, neg)         # PLM + main (main)

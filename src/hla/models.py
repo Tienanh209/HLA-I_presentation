@@ -29,7 +29,7 @@ from sklearn.metrics import average_precision_score
 
 from .data import L
 from .features import FEAT_TAGS, NEEDS_PLM, feature_matrix, position_features
-from .metrics import evaluate, threshold_p90
+from .metrics import evaluate, threshold_f1, threshold_p90
 from .nets import MLP, NET_KINDS, PeptideNet
 from .plm import PLMStore
 from .results import ResultStore
@@ -121,6 +121,7 @@ class Trained:
     thr: float                # ngưỡng precision 0,9 trên validation
     n_train: int
     net: object = None
+    thr_f1: float = float("nan")      # ngưỡng F1 lớn nhất trên validation
     val_auprc: float = float("nan")       # AUPRC validation ở epoch tốt nhất (mạng); dùng để chọn siêu tham số
     n_params: int = 0
     train_sec: float = 0.0
@@ -264,7 +265,8 @@ class Session:
             net = LogisticRegression(max_iter=300).fit(F(TR.sub(idx)), TR.y[idx])
             score = lambda d, m=net: m.decision_function(F(d))
         sec = time.time() - t0
-        self._models[name] = Trained(score, threshold_p90(VA.y, score(VA)), TR.n, net,
+        sv = score(VA)
+        self._models[name] = Trained(score, threshold_p90(VA.y, sv), TR.n, net, thr_f1=threshold_f1(VA.y, sv),
                                      val_auprc=getattr(net, "val_auprc", float("nan")),
                                      n_params=sum(p.numel() for p in net.parameters()) if hasattr(net, "parameters") else 0,
                                      train_sec=sec)
@@ -302,7 +304,7 @@ class Session:
                 continue
             self.record(exp, name, label, neg, m.n_train, sp.plm, val_auprc=m.val_auprc, n_params=m.n_params,
                         train_sec=round(m.train_sec, 1),
-                        **evaluate(dd.y, s_all[mask], pd.factorize(dd.pep)[0], self.rng, self.cfg.n_boot, m.thr))
+                        **evaluate(dd.y, s_all[mask], pd.factorize(dd.pep)[0], self.rng, self.cfg.n_boot, m.thr, m.thr_f1))
         r = self.store.find(exp, name, f"{split}|{neg}", self.seed)
         if r:
             self.log(f"   [seed {self.seed}] {exp} {name:<26} {split:<15} neg={neg}  "
