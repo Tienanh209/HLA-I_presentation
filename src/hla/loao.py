@@ -24,6 +24,13 @@ from .metrics import evaluate, point_metrics
 from .results import ResultStore
 
 
+def loao_model_names(S):
+    """Mô hình của L: cfg.loao_models, hoặc (mặc định) main trên PLM chính ở ba chế độ allele free / id / reliant."""
+    if S.cfg.loao_models:
+        return list(S.cfg.loao_models)
+    return [f"plm:{S.cfg.main}!{m}#{S.main_plm}" for m in ("free", "id", "reliant")]
+
+
 def panel_info(cfg, log):
     p = cfg.panel_table
     if not p:
@@ -50,7 +57,7 @@ class LOAO:
         self.rows = pd.read_csv(self.path).to_dict("records") if os.path.exists(self.path) else []
         self.done = {(r["allele"], r["model"], r["seed"]) for r in self.rows}
         self.info = panel_info(cfg, S.log)
-        self.models = [S.canonical(m) for m in cfg.loao_models]
+        self.models = [S.canonical(m) for m in loao_model_names(S)]
 
     def candidates(self):
         S = self.S
@@ -80,12 +87,12 @@ class LOAO:
                     continue
                 sp = S.spec(nm)
                 S._reseed(f"{nm}|loao|{a}")
-                net = S.fit(S.make_net(sp.kind, 0, sp.net_mode), S._ins(trn), trn.y, S._ins(van), van.y)
+                net, tag = S.train_net(sp, trn, van)
                 if sp.net_mode == "id":      # allele lạ: embedding trung bình của các allele đã thấy
                     with torch.no_grad():
                         W = net.ae2.weight
                         W[S.data.aidx[a]] = W[torch.tensor(np.unique(trn.aid), device=W.device)].mean(0)
-                s = S.predict(net, S._ins(dd))
+                s = S.predict(net, S._ins(dd, tag))
                 ev = evaluate(dd.y, s, groups, S.rng, cfg.n_boot)
                 ap_seen = point_metrics(dd.y, seen[nm][mask])[1]
                 info = self.info

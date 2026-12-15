@@ -28,6 +28,7 @@ import pandas as pd
 import torch
 
 from .data import L as PEPLEN, POS34
+from .loao import loao_model_names
 
 FR = ("free", "reliant")
 
@@ -114,28 +115,33 @@ def jobs_C(S, dry=False) -> Iterator[Job]:
             yield Job("C", f"plm:{arch}!{m}#{S.main_plm}", sp, neg, True)
 
 
-# ====================================================================== D..H
+# ====================================================================== D..H, T
+def _main_name(S, amode, d_on_plm=True):
+    """Tên mô hình main ở một chế độ allele (free | id | reliant): trên PLM chính, hoặc one-hot khi d_on_plm=False."""
+    M = S.cfg.main
+    return f"plm:{M}!{amode}#{S.main_plm}" if d_on_plm else f"{M}!{amode}"
+
+
 def jobs_D(S) -> Iterator[Job]:
-    M, tag = S.cfg.main, S.main_plm
+    nm = _main_name(S, "reliant", S.cfg.d_on_plm)
     for trn in ("N1", "N2", "N3"):
         for tneg in ("N1", "N2", "N3"):
-            for nm in (f"{M}!reliant", f"plm:{M}!reliant#{tag}"):
-                yield Job("D", f"{nm}@{trn}", "conv_test", tneg)
+            yield Job("D", f"{nm}@{trn}", "conv_test", tneg)
 
 
 def jobs_E(S) -> Iterator[Job]:
     sp, neg = _primary(S)
     tag = S.main_plm
-    names = [f"{a}{s}" for a in ("cnn", "mcnn") for s in ("!free", ":id", "!reliant")]
-    names += [f"plm:{a}!{m}#{tag}" for a in ("cnn", "mcnn") for m in FR]
-    for nm in names:
-        yield Job("E", nm, sp, neg, True)
-        yield Job("E", nm, "allele_holdout", neg, True)      # bị bỏ nếu không có allele holdout
+    for a in (S.cfg.e_archs or [S.cfg.main]):
+        for m in ("free", "id", "reliant"):
+            nm = f"plm:{a}!{m}#{tag}"
+            yield Job("E", nm, sp, neg, True)
+            yield Job("E", nm, "allele_holdout", neg, True)      # bị bỏ nếu không có allele holdout
 
 
 def jobs_F(S) -> Iterator[Job]:
     M, tag, neg = S.cfg.main, S.main_plm, S.cfg.train_neg
-    for nm in ("lr:onehot!reliant", f"{M}!free", f"{M}!reliant", f"plm:{M}!reliant#{tag}"):
+    for nm in ("lr:onehot!reliant", f"{M}!reliant", f"plm:{M}!free#{tag}", f"plm:{M}!reliant#{tag}"):
         yield Job("F", nm, "temporal", neg, True)
         yield Job("F", nm, "conv_test", neg)
 
@@ -147,17 +153,49 @@ def jobs_H(S) -> Iterator[Job]:
         yield Job("H", f"{nm}@S", "study_holdout", neg)
 
 
-JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H}
+def tune_configs(S):
+    """Danh sách (nhãn, hậu tố '~k=v') của T: cấu hình mặc định rồi từng tham số một đổi sang mỗi giá trị trong tune_grid.
+    Bỏ cấu hình trùng mặc định hoặc dmodel không chia hết cho heads (hợp lệ khi gộp với giá trị mặc định của tham số kia)."""
+    c = S.cfg
+    default = dict(layers=c.gat_layers, heads=c.heads, dmodel=c.dmodel, window=c.gat_window, gat_dropout=c.gat_dropout,
+                   ffn_mult=c.ffn_mult, head_hidden=c.head_hidden, head_dropout=c.head_dropout, embed_dim=c.embed_dim,
+                   lr=c.lr, weight_decay=c.weight_decay, batch=c.batch, epochs=c.epochs)
+    out, skipped = [("default", "")], []
+    for k, vals in c.tune_grid.items():
+        for v in vals:
+            if v == default[k]:
+                continue
+            cfg = dict(default, **{k: v})
+            if cfg["dmodel"] % cfg["heads"]:
+                skipped.append(f"{k}={v}")
+                continue
+            out.append((f"{k}={v}", f"~{k}={v}"))
+    return out, skipped
+
+
+def jobs_T(S, dry=False) -> Iterator[Job]:
+    sp, neg = _primary(S)
+    cfgs, skipped = tune_configs(S)
+    if skipped and not dry:
+        S.log(f"   T: bỏ cấu hình dmodel không chia hết cho heads: {skipped}")
+    base = _main_name(S, "reliant")
+    for _, suffix in cfgs:
+        nm = base.replace("#" + S.main_plm, "#" + S.main_plm + suffix)
+        yield Job("T", nm, sp, neg)
+
+
+JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "T": jobs_T}
 TITLES = {
     "A": "A: ablation 2x2, đầu vào (aac | PLM chính) x classifier (LR | main); free và reliant",
     "B": "B: encoder peptide nào tốt nhất (cùng classifier, cùng số hàng; free và reliant)",
     "C": "C: classifier nào (cùng đầu vào PLM chính nếu c_on_plm; free và reliant)",
-    "D": "D: ma trận decoy (huấn luyện x kiểm tra)",
-    "E": "E: mã hoá allele (none / id / pseudo), từng allele, và allele chưa từng thấy",
+    "D": "D: ma trận decoy (huấn luyện x kiểm tra), main",
+    "E": "E: mã hoá allele (free / id / reliant) trên main, từng allele, và allele chưa từng thấy",
     "F": "F: dữ liệu công bố sau T",
-    "G": "G: tái khám phá anchor (đột biến từng vị trí)",
+    "G": "G: tái khám phá anchor (đột biến từng vị trí), main trên PLM",
     "H": "H: rò rỉ theo nghiên cứu",
-    "L": "L: leave-one-allele-out",
+    "L": "L: leave-one-allele-out (main: free / id / reliant)",
+    "T": "T: siêu tham số của main (từng tham số một; chọn theo AUPRC validation)",
 }
 
 
@@ -199,7 +237,7 @@ def print_plan(S):
         S.log(f"\n=== {TITLES[code]}")
         if code in JOBS:
             seen, n = set(), 0
-            gen = jobs_C(S, dry=True) if code == "C" else JOBS[code](S)
+            gen = jobs_C(S, dry=True) if code == "C" else jobs_T(S, dry=True) if code == "T" else JOBS[code](S)
             for j in gen:
                 k = (j.model, j.split, j.neg)
                 if k in seen:
@@ -209,9 +247,10 @@ def print_plan(S):
                 S.log(f"   {j.model:<34} {j.split:<15} neg={j.neg}{'  +từng allele' if j.per_allele else ''}")
             S.log(f"   -> {n} lượt đánh giá")
         elif code == "G":
-            S.log(f"   mô hình {S.cfg.main}!reliant, đột biến từng vị trí trên các dương của conv_test")
+            S.log(f"   mô hình {_main_name(S, 'reliant')}, đột biến từng vị trí (x{S.cfg.anchor_reps}) trên tối đa "
+                  f"{S.cfg.anchor_max_pos} dương mỗi allele của conv_test")
         elif code == "L":
-            S.log(f"   mô hình {S.cfg.loao_models}, mỗi allele đủ dương bị bỏ khỏi huấn luyện lần lượt")
+            S.log(f"   mô hình {loao_model_names(S)}, mỗi allele đủ dương bị bỏ khỏi huấn luyện lần lượt")
 
 
 # ====================================================================== G, bản đồ attention
@@ -223,7 +262,7 @@ def run_anchor(S):
     if os.path.exists(fn):
         S.log(f"   anchor đã có {fn}, bỏ qua")
         return
-    sc = S.model(f"{S.cfg.main}!reliant").score
+    sc = S.model(_main_name(S, "reliant")).score
     d = S.data.test_set("conv_test", S.cfg.train_neg)
     TR = S.TR
     bgf = np.bincount(TR.P[TR.y == 0].ravel(), minlength=21)[:20] + 1
@@ -231,14 +270,16 @@ def run_anchor(S):
     out = []
     for a in sorted(set(d.al[d.y == 1])):
         m = (d.al == a) & (d.y == 1)
-        if m.sum() < 50:
+        if m.sum() < S.cfg.min_per_allele_test:
             continue
         dd = d.sub(m)
+        if dd.n > S.cfg.anchor_max_pos:                     # chặn số peptide phải embed tạm (PLM tính theo chuỗi)
+            dd = dd.sub(np.sort(S.rng.choice(dd.n, S.cfg.anchor_max_pos, replace=False)))
         base = sc(dd)
         imp = []
         for pos in range(PEPLEN):
             drops = []
-            for _ in range(5):
+            for _ in range(S.cfg.anchor_reps):
                 P = dd.P.copy()
                 P[:, pos] = S.rng.choice(20, size=dd.n, p=bgf)
                 drops.append((base - sc(dd.with_peptide_codes(P))).mean())
@@ -253,7 +294,7 @@ def run_anchor(S):
         else:
             rho = np.nan
         top2 = sorted(int(x) for x in np.argsort(imp)[-2:] + 1)
-        out.append(dict(allele=a, n_pos=int(m.sum()), top2_importance=f"P{top2[0]},P{top2[1]}",
+        out.append(dict(allele=a, n_pos=int(m.sum()), n_used=int(dd.n), top2_importance=f"P{top2[0]},P{top2[1]}",
                         P2_P9_in_top2=top2 == [2, 9], spearman_importance_vs_IC=rho,
                         **{f"imp_P{i + 1}": imp[i] for i in range(PEPLEN)}))
         S.log(f"   {a:<12} top-2: P{top2[0]}, P{top2[1]}   spearman(importance, IC)={rho:.2f}")

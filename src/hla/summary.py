@@ -5,8 +5,49 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-TITLES = [("A", "A: ablation, baseline đi lên từ đâu"), ("B", "B: biểu diễn peptide nào tốt nhất"),
-          ("C", "C: classifier nào")]
+TITLES = [("A", "A: ablation 2x2, đầu vào x classifier"), ("B", "B: encoder peptide nào tốt nhất"),
+          ("C", "C: classifier nào"), ("E", "E: mã hoá allele (free / id / reliant)"), ("F", "F: dữ liệu công bố sau T"),
+          ("H", "H: rò rỉ theo nghiên cứu")]
+
+
+def tune_table(S, R):
+    """T: mỗi dòng một cấu hình siêu tham số của main. Chọn theo AUPRC VALIDATION (cột val), không theo test.
+    Chỉ đổi MỘT tham số mỗi lần quanh mặc định, nên không thấy tương tác giữa các tham số."""
+    t = R[(R.exp == "T") & (R.test_set == f"conv_test|{S.cfg.train_neg}")].copy()
+    if t.empty:
+        return
+    t["config"] = t.model.str.extract(r"~([^@]+)")[0].fillna("default")
+    t["param"] = t.config.str.split("=").str[0].replace("default", "(mặc định)")
+    for c in ("val_auprc", "n_params", "train_sec"):
+        if c not in t:
+            t[c] = np.nan
+    g = t.groupby(["param", "config"], sort=False)
+    T = g.agg(seeds=("seed", "nunique"), val=("val_auprc", "mean"), val_sd=("val_auprc", "std"),
+              test=("auprc", "mean"), test_sd=("auprc", "std"), rec90=("rec90", "mean"),
+              n_params=("n_params", "mean"), sec=("train_sec", "mean")).reset_index()
+    d = T[T.param == "(mặc định)"]
+    if len(d):
+        T["val_vs_default"] = T.val - float(d.val.iloc[0])
+        T["test_vs_default"] = T.test - float(d.test.iloc[0])
+    T["best_by_val"] = T.val == T.val.max()
+    T.round(4).to_csv(f"{S.cfg.tables_dir}/tune_{S.cfg.main}.csv", index=False)
+    log = S.log
+    log(f"\n--- T: siêu tham số của {S.cfg.main}, từng tham số một quanh mặc định (chọn theo val, báo cáo test) ---")
+    log(T.round(4).to_string(index=False))
+    b = T.loc[T.val.idxmax()]
+    log(f"   tốt nhất theo validation: {b.config} (val {b.val:.4f}, test {b.test:.4f}). Lưu ý: nếu chênh lệch nhỏ hơn "
+        f"độ lệch giữa seed thì chưa nói được gì; đổi một tham số mỗi lần nên bỏ qua tương tác.")
+
+
+def decoy_matrix(S, T):
+    """D: AUPRC theo (decoy huấn luyện x decoy kiểm tra) của main."""
+    d = T[T.exp == "D"]
+    if d.empty:
+        return
+    P = d.pivot_table(index="train_neg", columns="test_neg", values="auprc", aggfunc="mean")
+    P.round(4).to_csv(f"{S.cfg.tables_dir}/decoy_matrix_{S.cfg.run_name}.csv")
+    S.log("\n--- D: AUPRC (hàng = decoy huấn luyện, cột = decoy kiểm tra) ---")
+    S.log(P.round(3).to_string())
 
 
 def summarize(S):
@@ -44,6 +85,8 @@ def summarize(S):
         P.to_csv(f"{cfg.tables_dir}/gap_{cfg.run_name}.csv")
         log("\n--- Chênh AUPRC allele-reliant so với allele-free (conv_test) ---")
         log(P.round(3).to_string())
+    decoy_matrix(S, T)
+    tune_table(S, R)
     for e, title in TITLES:
         s = T[T.exp == e]
         if len(s):

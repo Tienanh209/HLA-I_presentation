@@ -34,7 +34,19 @@ from .nets import MLP, NET_KINDS, PeptideNet
 from .plm import PLMStore
 from .results import ResultStore
 
-AMODE = {"free": "none", "reliant": "pseudo"}
+AMODE = {"free": "none", "reliant": "pseudo", "id": "id"}
+# Siêu tham số theo từng mô hình, viết trong tên sau '~': plm:gatv2!reliant#esmc600m~layers=2,dmodel=128
+HP_NET = {"layers": "layers", "heads": "heads", "dmodel": "dm", "window": "window", "gat_dropout": "gat_drop",
+          "ffn_mult": "ffn_mult", "head_hidden": "hid", "head_dropout": "head_drop", "embed_dim": "d"}
+HP_TRAIN = ("lr", "batch", "epochs", "weight_decay")
+HP_KEYS = set(HP_NET) | set(HP_TRAIN)
+
+
+def _hp_value(v):
+    try:
+        return int(v)
+    except ValueError:
+        return float(v)
 
 
 @dataclass(frozen=True)
@@ -44,14 +56,25 @@ class Spec:
     amode: str = ""           # free | reliant | "" (xem net_mode)
     plm: str = ""             # tag PLM nếu mô hình dùng PLM
     neg: str = ""             # loại decoy khi huấn luyện
+    hp: tuple = ()            # siêu tham số riêng của mô hình: ((khoá, giá trị), ...) đã sắp xếp
 
     @staticmethod
     def parse(name, default_plm, default_neg):
         base, _, neg = name.partition("@")
+        base, _, hps = base.partition("~")
         base, _, plm = base.partition("#")
         base, _, amode = base.partition("!")
         kind, _, opt = base.partition(":")
-        if amode not in ("", "free", "reliant"):
+        hp = ()
+        if hps:
+            try:
+                hp = tuple(sorted((k, _hp_value(v)) for k, v in (kv.split("=") for kv in hps.split(","))))
+            except ValueError:
+                raise ValueError(f"siêu tham số sai cú pháp sau '~': {hps} (đúng: k=v,k=v; trong {name})") from None
+            bad = [k for k, _ in hp if k not in HP_KEYS]
+            if bad:
+                raise ValueError(f"siêu tham số lạ {bad} (trong {name}); hợp lệ: {sorted(HP_KEYS)}")
+        if amode not in ("", "free", "reliant", "id"):
             raise ValueError(f"hậu tố allele lạ: !{amode} (trong {name})")
         if kind in NET_KINDS:
             if plm and plm not in FEAT_TAGS:
@@ -66,9 +89,13 @@ class Spec:
         elif kind in ("mlp", "lr"):
             opt = opt or "onehot"
             plm = (plm or default_plm) if opt in NEEDS_PLM else ""
+            if amode == "id":
+                raise ValueError(f"{kind} không có chế độ id (trong {name})")
         else:
             raise ValueError(f"mô hình lạ: {name}")
-        return Spec(kind, opt, amode, plm, neg or default_neg)
+        if hp and kind in ("mlp", "lr"):
+            raise ValueError(f"siêu tham số '~' chỉ dùng cho mạng, không dùng cho {kind} (trong {name})")
+        return Spec(kind, opt, amode, plm, neg or default_neg, hp)
 
     @property
     def net_mode(self):
@@ -84,6 +111,7 @@ class Spec:
     def name(self, default_neg):
         s = self.kind + (f":{self.opt}" if self.opt else "") + (f"!{self.amode}" if self.amode else "")
         s += f"#{self.plm}" if self.plm else ""
+        s += "~" + ",".join(f"{k}={v}" for k, v in self.hp) if self.hp else ""
         return s + (f"@{self.neg}" if self.neg != default_neg else "")
 
 
@@ -93,6 +121,9 @@ class Trained:
     thr: float                # ngưỡng precision 0,9 trên validation
     n_train: int
     net: object = None
+    val_auprc: float = float("nan")       # AUPRC validation ở epoch tốt nhất (mạng); dùng để chọn siêu tham số
+    n_params: int = 0
+    train_sec: float = 0.0
 
 
 class Session:
@@ -129,11 +160,30 @@ class Session:
         return self.spec(name).name(self.cfg.train_neg)
 
     # ------------------------------------------------------------------ huấn luyện
-    def make_net(self, kind, H, mode):
-        c = self.cfg
-        return PeptideNet(kind, H, mode, len(self.data.alleles), heads=c.heads, dm=c.dmodel,
-                          layers=c.gat_layers, window=c.gat_window, contact=self.contact,
-                          cnx_blocks=c.cnx_blocks, cnx_kernel=c.cnx_kernel)
+    def make_net(self, kind, H, mode, hp=None):
+        """hp: dict siêu tham số ghi đè Config (khoá trong HP_NET), thường lấy từ Spec.hp."""
+        c, hp = self.cfg, dict(hp or {})
+        kw = dict(heads=c.heads, dm=c.dmodel, layers=c.gat_layers, window=c.gat_window, gat_drop=c.gat_dropout,
+                  ffn_mult=c.ffn_mult, hid=c.head_hidden, head_drop=c.head_dropout, d=c.embed_dim)
+        kw.update({HP_NET[k]: v for k, v in hp.items() if k in HP_NET})
+        if kw["dm"] % kw["heads"]:
+            raise ValueError(f"dmodel {kw['dm']} không chia hết cho heads {kw['heads']}")
+        return PeptideNet(kind, H, mode, len(self.data.alleles), contact=self.contact,
+                          cnx_blocks=c.cnx_blocks, cnx_kernel=c.cnx_kernel, **kw)
+
+    def train_net(self, sp, trn, van):
+        """Huấn luyện mạng theo Spec (mạng thuần, mạng + #aac/#blosum, hoặc plm:<arch>) trên (trn, van).
+        Trả (net, tag): tag = tag đầu vào theo vị trí (PLM / aac / blosum) hoặc None; dùng self._ins(d, tag) để dự đoán."""
+        tag = sp.plm or None
+        hp = dict(sp.hp)
+        if sp.kind in NET_KINDS and not tag:
+            arch, H, Et, Ev = sp.kind, 0, self._ins(trn), self._ins(van)
+        else:                                                     # đầu vào theo vị trí: embedding PLM, hoặc #aac / #blosum
+            arch = sp.opt if sp.kind == "plm" else sp.kind
+            Et, Ev = self._ins(trn, tag), self._ins(van, tag)
+            H = Et[0].shape[-1]
+        net = self.fit(self.make_net(arch, H, sp.net_mode, hp), Et, trn.y, Ev, van.y, hp)
+        return net, tag
 
     def _ins(self, d, tag=None):
         if tag in FEAT_TAGS:
@@ -153,19 +203,22 @@ class Session:
                 out.append(model(*xb).float().cpu().numpy())
         return np.concatenate(out)
 
-    def fit(self, model, tr_ins, ytr, va_ins, yva):
-        """Adam + BCE, EPOCHS epoch, giữ trạng thái có AUPRC validation cao nhất."""
-        c = self.cfg
+    def fit(self, model, tr_ins, ytr, va_ins, yva, hp=None):
+        """Adam + BCE, EPOCHS epoch, giữ trạng thái có AUPRC validation cao nhất (ghi vào model.val_auprc).
+        hp: dict ghi đè lr, batch, epochs, weight_decay của Config."""
+        c, hp = self.cfg, dict(hp or {})
+        lr, bs, epochs, wd = hp.get("lr", c.lr), int(hp.get("batch", c.batch)), int(hp.get("epochs", c.epochs)), \
+            hp.get("weight_decay", c.weight_decay)
         model.to(self.dev)
-        opt = torch.optim.Adam(model.parameters(), lr=c.lr)
+        opt = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=wd)
         lossf = nn.BCEWithLogitsLoss()
         yt = torch.tensor(ytr, dtype=torch.float32)
         best, state, n = -1, None, len(ytr)
-        for _ in range(c.epochs):
+        for _ in range(epochs):
             model.train()
             perm = torch.randperm(n)
-            for i in range(0, n, c.batch):
-                idx = perm[i:i + c.batch]
+            for i in range(0, n, bs):
+                idx = perm[i:i + bs]
                 xb = [t[idx].to(self.dev) for t in tr_ins]
                 xb = [t.float() if t.dtype == torch.float16 else t for t in xb]
                 opt.zero_grad()
@@ -175,6 +228,7 @@ class Session:
             if ap > best:
                 best, state = ap, {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         model.load_state_dict(state)
+        model.val_auprc = float(best)
         return model
 
     def _reseed(self, name):
@@ -196,14 +250,8 @@ class Session:
             TR, VA = self.data.train_val(sp.neg, self.seed)
         tag = sp.plm or None
 
-        if sp.kind in NET_KINDS and not tag:
-            net = self.fit(self.make_net(sp.kind, 0, sp.net_mode), self._ins(TR), TR.y, self._ins(VA), VA.y)
-            score = lambda d, m=net: self.predict(m, self._ins(d))
-        elif sp.kind == "plm" or sp.kind in NET_KINDS:        # đầu vào theo vị trí: embedding PLM, hoặc #aac / #blosum
-            arch = sp.opt if sp.kind == "plm" else sp.kind
-            Et, Ev = self._ins(TR, tag), self._ins(VA, tag)
-            net = self.fit(self.make_net(arch, Et[0].shape[-1], sp.net_mode), Et, TR.y, Ev, VA.y)
-            del Et, Ev
+        if sp.kind in NET_KINDS or sp.kind == "plm":
+            net, tag = self.train_net(sp, TR, VA)
             score = lambda d, m=net, t=tag: self.predict(m, self._ins(d, t))
         elif sp.kind == "mlp":
             F = lambda d: torch.tensor(feature_matrix(sp.opt, d, sp.use_allele, self.plm.embed, tag))
@@ -215,8 +263,12 @@ class Session:
             F = lambda d: feature_matrix(sp.opt, d, sp.use_allele, self.plm.embed, tag).astype(np.float32)
             net = LogisticRegression(max_iter=300).fit(F(TR.sub(idx)), TR.y[idx])
             score = lambda d, m=net: m.decision_function(F(d))
-        self._models[name] = Trained(score, threshold_p90(VA.y, score(VA)), TR.n, net)
-        self.log(f"   huấn luyện {name} xong ({time.time() - t0:.0f}s, {TR.n:,} hàng)")
+        sec = time.time() - t0
+        self._models[name] = Trained(score, threshold_p90(VA.y, score(VA)), TR.n, net,
+                                     val_auprc=getattr(net, "val_auprc", float("nan")),
+                                     n_params=sum(p.numel() for p in net.parameters()) if hasattr(net, "parameters") else 0,
+                                     train_sec=sec)
+        self.log(f"   huấn luyện {name} xong ({sec:.0f}s, {TR.n:,} hàng)")
         return self._models[name]
 
     # ------------------------------------------------------------------ đánh giá
@@ -248,7 +300,8 @@ class Session:
             dd = d.sub(mask)
             if len(set(dd.y)) < 2:
                 continue
-            self.record(exp, name, label, neg, m.n_train, sp.plm,
+            self.record(exp, name, label, neg, m.n_train, sp.plm, val_auprc=m.val_auprc, n_params=m.n_params,
+                        train_sec=round(m.train_sec, 1),
                         **evaluate(dd.y, s_all[mask], pd.factorize(dd.pep)[0], self.rng, self.cfg.n_boot, m.thr))
         r = self.store.find(exp, name, f"{split}|{neg}", self.seed)
         if r:

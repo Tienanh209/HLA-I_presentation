@@ -24,10 +24,11 @@ from src.utils import git_commit_hash, project_path, setup_logger  # noqa: E402
 
 # smoke test: data giả, mọi thí nghiệm, CPU, PLM giả ('fake'), rất ít bước. Chỉ kiểm tra code chạy thông.
 SMOKE = dict(dataset="sample", data_dir="data_sample/processed", run_name="smoke_test",
-             run=["A", "B", "C", "D", "E", "F", "G", "H", "L"], seeds=[1], epochs=1, n_boot=10,
+             run=["A", "B", "C", "D", "E", "F", "G", "H", "L", "T"], seeds=[1], epochs=1, n_boot=10,
              min_per_allele_test=5, loao_min_pos=5, max_train_rows=3000, sklearn_rows=3000,
              cache_rows=None, cache_negs=["N1", "N2", "N3"], allow_cpu=True, batch=256,
-             archs=["cnn", "mcnn", "convnext", "convnextv2", "bilstm", "gat", "gatv2", "hgat", "hgatv2"], main="gatv2")
+             archs=["cnn", "mcnn", "convnext", "convnextv2", "bilstm", "gat", "gatv2", "hgat", "hgatv2"], main="gatv2",
+             anchor_reps=1, anchor_max_pos=20, tune_grid={"layers": [1], "dmodel": [32], "heads": [8], "lr": [0.001]})
 
 
 def parse_args():

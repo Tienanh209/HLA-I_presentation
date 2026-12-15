@@ -42,7 +42,11 @@ class Dataset:
         return Dataset(self.pep[sel], self.al[sel], self.y[sel], self.P[sel], self.aid[sel], self.A[sel])
 
     def with_peptide_codes(self, P):
-        return Dataset(self.pep, self.al, self.y, P, self.aid, self.A)
+        """Cùng allele, nhãn, pseudosequence nhưng peptide đổi theo mã P. Chuỗi `pep` cũng được dựng lại từ P:
+        mô hình PLM nhận embedding theo CHUỖI, nên giữ chuỗi cũ sẽ bỏ qua đột biến."""
+        lut = np.array(list(AAS) + ["X"])
+        pep = np.array(["".join(r) for r in lut[np.clip(P, 0, 20)]])
+        return Dataset(pep, self.al, self.y, P, self.aid, self.A)
 
 
 class Data:

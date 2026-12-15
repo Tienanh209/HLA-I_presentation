@@ -18,7 +18,7 @@ from .results import ResultStore
 from .settings import BIG_PLMS, Config
 from .summary import summarize
 
-PLM_EXPERIMENTS = {"A", "B", "C", "D", "E", "F", "H"}      # G và L chỉ dùng one-hot
+PLM_EXPERIMENTS = {"A", "B", "C", "D", "E", "F", "G", "H", "L", "T"}      # main chạy trên PLM chính
 
 
 def apply_device_policy(cfg, gpu, log, plan=False):

@@ -35,10 +35,15 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
 - `src/`: utils.py (đường dẫn project, log, seed, checkpoint, git hash, `load_secret`, metric nhị phân: AUROC/AUPR/F1)
   - `src/hla/`: lớp thí nghiệm Stage 1: settings.py (Config, mọi tham số), data.py (đọc parquet, pool, pseudosequence), features.py, plm.py
     (ESM-2 150M/650M, ESM C 300M/600M, ProtBert, ProtT5), nets.py (CNN, mCNN, BiLSTM, ConvNeXt, ConvNeXt V2, GAT, GATv2, HGAT, HGATv2, MLP), models.py (cú pháp tên mô hình
-    `<kind>[:opt][!free|!reliant][#plm][@neg]`; mạng thuần nhận thêm `#aac`/`#blosum` = đầu vào theo vị trí không PLM), experiments.py (A B C D E F G H), loao.py (L), metrics.py, results.py, summary.py, runner.py
+    `<kind>[:opt][!free|!reliant][#plm][@neg]`; mạng thuần nhận thêm `#aac`/`#blosum` = đầu vào theo vị trí không PLM), experiments.py (A B C D E F G H T), loao.py (L), metrics.py, results.py, summary.py, runner.py
 - `scripts/`: prepare_data.py, copy_data.sh (data/processed → /content/data), plot.py (metrics.csv dạng đường cong → figures/; metrics.csv
   của Stage 1 là bảng kết quả theo thí nghiệm nên plot.py bỏ qua), train.py (`--smoke_test`, `--plan`, `--run A B C E L`, `--set key=value`),
   data_pipeline/ (pipeline thu thập đóng băng, không dùng khi train)
+- Thiết kế hiện tại: main = `plm:gatv2!reliant#esmc600m` (PLM chính `plm: esmc600m`, `main: gatv2` trong configs/default.yaml). A = bảng 2x2 (aac | PLM) x (LR | main);
+  B = encoder khác nhau với cùng classifier main; C = mọi classifier trên PLM chính; D = ma trận decoy (cần run riêng với `cache_negs=[N1,N2,N3]`);
+  E, L = free / id / reliant trên main (GATv2 có chế độ `!id`); F = tập temporal; G = anchor (đột biến, embed lại PLM); H = rò rỉ theo nghiên cứu;
+  T = quét siêu tham số của main từng tham số một (`tune_grid`; chọn theo AUPRC validation, bảng `tables/tune_<main>.csv`).
+  Siêu tham số riêng của một mô hình viết trong tên sau `~`: `plm:gatv2!reliant#esmc600m~layers=2,dmodel=128`.
 - Kết quả: `results/<run>/{train.log, metrics.csv, summary.csv, gap_reliant_vs_free.csv, loao_*.csv, anchor_seed*.csv, attn_map_seed*.csv}`
 - `configs/*.yaml`, `data_sample/` (data giả, cùng cấu trúc data thật: `make_sample.py` → `raw/sample/`, `prepare_data.py` → `processed/sample/`; đã commit)
 - Mọi đường dẫn tương đối được tính từ thư mục project (`src.utils.project_path`).

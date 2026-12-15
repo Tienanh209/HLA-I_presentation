@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields
 from ..utils import project_path
 
 BIG_PLMS = ("150M", "650M", "esmc300m", "esmc600m", "protbert", "prott5")     # cần GPU
-ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "L"]
+ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "L", "T"]
 
 
 @dataclass
@@ -50,20 +50,36 @@ class Config:
     c_plm_archs: list | None = None      # chỉ khi c_on_plm=False; None = hai classifier reliant tốt nhất ở C
     b_arch: str = "main"                 # classifier của B: "main" (= cfg.main), tên kiến trúc, hoặc "mlp" (thiết kế cũ:
                                          # MLP với esmmean / esmpos / ohesmpos)
+    d_on_plm: bool = True                # D: main trên PLM chính (true) hay trên one-hot (false)
+    e_archs: list | None = None          # E: kiến trúc so sánh free / id / reliant; None = [main]
+    anchor_reps: int = 3                 # G: số lần đột biến ngẫu nhiên mỗi vị trí
+    anchor_max_pos: int = 150            # G: tối đa số dương mỗi allele (chặn số peptide phải embed tạm)
     main: str = "gatv2"                  # classifier dùng cho D, F, G, H
     heads: int = 4
     dmodel: int = 64
     gat_layers: int = 3
     gat_window: int = 2
+    gat_dropout: float = 0.1             # dropout trên trọng số attention của GAT/GATv2/HGAT
+    ffn_mult: int = 2                    # FFN sau attention rộng gấp bao nhiêu lần dmodel
+    head_hidden: int = 128               # độ rộng lớp ẩn của head MLP cuối (BiLSTM dùng chung làm kích thước LSTM)
+    head_dropout: float = 0.2
+    embed_dim: int = 32                  # chiều embedding đầu vào của peptide (trước khi lên dmodel)
+    weight_decay: float = 0.0
     cnx_blocks: int = 3                  # số khối ConvNeXt (convnext, convnextv2)
     cnx_kernel: int = 7                  # kernel depthwise của ConvNeXt
     contact_json: str | None = None      # tuỳ chọn cho hgat: {"matrix": 9 hàng x 34 cột, 0/1}
 
     # ---- LOAO (thí nghiệm L) ----
-    loao_models: list = field(default_factory=lambda: ["cnn!free", "cnn:id", "cnn!reliant"])
+    loao_models: list | None = None      # None = main trên PLM chính: free, id, reliant (plm:<main>!<mode>#<plm>)
     loao_alleles: list | None = None
     loao_min_pos: int | None = None      # None = min_per_allele_test
     panel_table: str | None = None       # panel_allele_table.csv; None = <data_dir>/<dataset>/panel_allele_table.csv
+
+    # ---- T: quét siêu tham số của main (từng tham số một quanh giá trị mặc định; chọn theo AUPRC validation) ----
+    tune_grid: dict = field(default_factory=lambda: {
+        "layers": [1, 2, 4], "heads": [1, 2, 8], "dmodel": [32, 128, 256], "window": [1, 4, 8],
+        "gat_dropout": [0.0, 0.2, 0.3], "head_hidden": [64, 256], "head_dropout": [0.0, 0.4],
+        "lr": [0.0005, 0.001, 0.005], "weight_decay": [0.0001, 0.001]})
 
     # ------------------------------------------------------------------ tiện ích
     @property
@@ -103,6 +119,9 @@ class Config:
         assert self.train_neg in ("N1", "N2", "N3"), f"train_neg lạ: {self.train_neg}"
         assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2"), f"main lạ: {self.main}"
         assert self.dmodel % self.heads == 0, "dmodel phải chia hết cho heads"
+        from .models import HP_KEYS
+        bad = [k for k in self.tune_grid if k not in HP_KEYS]
+        assert not bad, f"tune_grid có khoá lạ {bad}; hợp lệ: {sorted(HP_KEYS)}"
         if "D" in self.run:
             negs = self.cache_negs or [self.train_neg]
             assert set(negs) >= {"N1", "N2", "N3"}, (
