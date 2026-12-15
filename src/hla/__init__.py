@@ -6,7 +6,7 @@ Cấu trúc:
   metrics      AUPRC, AUROC, rec@P0.9, bootstrap theo nhóm peptide
   features     biểu diễn peptide cho MLP / hồi quy (one-hot, BLOSUM, AAC+DPC, ESM)
   plm          nạp PLM, cache embedding ra đĩa
-  nets         kiến trúc: cnn, mcnn, bilstm, convnext, convnextv2, gat, hgat và MLP
+  nets         kiến trúc: cnn, mcnn, bilstm, convnext, convnextv2, gat, gatv2, hgat, hgatv2 và MLP
   models       Spec (cú pháp tên mô hình) và Session (huấn luyện, dự đoán, đánh giá)
   results      lưu kết quả, chạy lại bỏ qua dòng đã xong
   experiments  A, B, C, D, E, F, G, H

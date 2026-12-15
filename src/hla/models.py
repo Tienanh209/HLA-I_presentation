@@ -38,7 +38,7 @@ AMODE = {"free": "none", "reliant": "pseudo"}
 
 @dataclass(frozen=True)
 class Spec:
-    kind: str                 # cnn | mcnn | bilstm | convnext | convnextv2 | gat | hgat | plm | mlp | lr
+    kind: str                 # cnn | mcnn | bilstm | convnext | convnextv2 | gat | gatv2 | hgat | hgatv2 | plm | mlp | lr
     opt: str = ""             # với plm: kiến trúc; với mlp, lr: biểu diễn; với kiến trúc thuần: none|id|pseudo
     amode: str = ""           # free | reliant | "" (xem net_mode)
     plm: str = ""             # tag PLM nếu mô hình dùng PLM
@@ -141,8 +141,9 @@ class Session:
         model.eval()
         n, out = len(ins[0]), []
         with torch.no_grad():
-            for i in range(0, n, 8192):
-                xb = [t[i:i + 8192].to(self.dev) for t in ins]
+            bs = 2048 if getattr(model, "kind", "") == "hgatv2" else 8192     # tensor điểm attention (B,h,43,43,16) lớn
+            for i in range(0, n, bs):
+                xb = [t[i:i + bs].to(self.dev) for t in ins]
                 xb = [t.float() if t.dtype == torch.float16 else t for t in xb]
                 out.append(model(*xb).float().cpu().numpy())
         return np.concatenate(out)

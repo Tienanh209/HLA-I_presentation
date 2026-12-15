@@ -2,13 +2,13 @@
 """Các thí nghiệm. Mỗi thí nghiệm là một hàm sinh danh sách Job (khai báo), nên có thể in kế hoạch mà không huấn luyện.
 
 Mọi mô hình trong A, B, C chạy HAI phiên bản (hậu tố !free / !reliant): cột chênh (reliant - free)
-là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat chỉ có !reliant (cần các nút của rãnh HLA).
+là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat, hgatv2 chỉ có !reliant (cần các nút của rãnh HLA).
 
   A  Ablation: baseline đi lên từ đâu, mỗi bước thêm MỘT thứ.
        aac+LR -> onehot+LR -> onehot+MLP -> CNN -> PLM+CNN -> PLM+GAT
   B  Biểu diễn peptide nào tốt nhất: cố định MLP, đổi biểu diễn
        (onehot, BLOSUM, AAC+DPC; mean / từng vị trí / onehot+từng vị trí của mỗi PLM).
-  C  Classifier nào: cnn, mcnn, bilstm, convnext, convnextv2, gat, hgat (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
+  C  Classifier nào: cnn, mcnn, bilstm, convnext, convnextv2, gat, gatv2, hgat, hgatv2 (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
 
   D  Ma trận decoy N1/N2/N3 (huấn luyện x kiểm tra)
   E  Mã hoá allele none / id / pseudo, từng allele, và allele holdout cố định
@@ -86,7 +86,7 @@ def jobs_C(S, dry=False) -> Iterator[Job]:
     sp, neg = _primary(S)
     for arch in S.cfg.archs:
         for m in FR:
-            if arch == "hgat" and m == "free":
+            if arch.startswith("hgat") and m == "free":
                 continue                                   # hgat cần các nút rãnh HLA
             yield Job("C", f"{arch}!{m}", sp, neg, True)
     top = S.cfg.c_plm_archs or ([] if dry else top_archs(S))
@@ -96,7 +96,7 @@ def jobs_C(S, dry=False) -> Iterator[Job]:
         S.log(f"   classifier chạy lại trên PLM {S.main_plm}: {top}")
     for arch in top:
         for m in FR:
-            if arch == "hgat" and m == "free":
+            if arch.startswith("hgat") and m == "free":
                 continue
             yield Job("C", f"plm:{arch}!{m}#{S.main_plm}", sp, neg, True)
 
@@ -250,11 +250,12 @@ def run_anchor(S):
 def save_attention_map(S, name="hgat!reliant"):
     """Attention trung bình (9 vị trí peptide x 34 residue rãnh) của hgat, mỗi allele. Nếu P2 và P9 dồn attention
     vào các residue của túi B và túi F thì mô hình đã học đúng sinh học."""
-    fn = f"{S.cfg.out_dir}/attn_map_seed{S.seed}.csv"
+    tag = "" if name.startswith("hgat!") else "_" + name.split("!")[0]      # hgat giữ tên file cũ
+    fn = f"{S.cfg.out_dir}/attn_map{tag}_seed{S.seed}.csv"
     if os.path.exists(fn):
         return
     m = S.model(name).net
-    if getattr(m, "kind", "") != "hgat":
+    if getattr(m, "base", "") != "hgat":
         S.log("   không có mô hình hgat để vẽ attention")
         return
     d = S.data.test_set("conv_test", S.cfg.train_neg)
@@ -282,10 +283,11 @@ def run_experiment(S, code):
     if code in JOBS:
         run_jobs(S, code)
     if code == "C":
-        try:
-            save_attention_map(S)
-        except Exception as e:                # noqa: BLE001
-            S.log(f"   bỏ bản đồ attention: {type(e).__name__} {str(e)[:120]}")
-            S.failures.append(("C attention_map", f"{type(e).__name__}: {str(e)[:120]}"))
+        for nm in [f"{a}!reliant" for a in S.cfg.archs if a.startswith("hgat")]:
+            try:
+                save_attention_map(S, nm)
+            except Exception as e:            # noqa: BLE001
+                S.log(f"   bỏ bản đồ attention {nm}: {type(e).__name__} {str(e)[:120]}")
+                S.failures.append((f"C attention_map {nm}", f"{type(e).__name__}: {str(e)[:120]}"))
     elif code == "G":
         run_anchor(S)

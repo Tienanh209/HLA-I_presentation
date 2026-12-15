@@ -15,6 +15,9 @@ Kiến trúc (kind):
           bản pseudo thêm MỘT nút allele nối với mọi vị trí (gat không có mode id)
   hgat    đồ thị dị thể: 9 nút peptide + 34 nút residue rãnh HLA; cạnh peptide-rãnh đầy đủ
           (attention tự học) hoặc theo bản đồ tiếp xúc nếu có. Chỉ có mode pseudo.
+  gatv2   như gat nhưng attention ĐỘNG (GATv2): điểm = a . LeakyReLU(W_dst h_i + W_src h_j), nên thứ hạng
+          các hàng xóm phụ thuộc nút truy vấn i (GAT gốc có attention tĩnh: thứ hạng giống nhau với mọi i)
+  hgatv2  như hgat nhưng dùng attention động của GATv2
   convnext    ConvNeXt 1D: chiếu lên dm kênh, rồi các khối (depthwise Conv1d kernel 7, LayerNorm,
               MLP 1x1 mở rộng gấp 4 với GELU, layer scale, residual). Không downsample (chỉ 9 vị trí).
   convnextv2  như convnext nhưng thay layer scale bằng GRN (global response normalization) giữa
@@ -28,21 +31,27 @@ import torch.nn.functional as F
 
 from .data import L
 
-NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "convnext", "convnextv2")
+NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2")
+GRAPH_V2 = {"gatv2": "gat", "hgatv2": "hgat"}    # kind GATv2 -> kind nền (chú ý convnextv2 KHÔNG thuộc nhóm này)
 ALLELE_MODES = ("none", "id", "pseudo")
 
 
 class GATLayer(nn.Module):
     """Graph attention dày đặc (<= 43 nút): nút i chỉ attend các nút j có mask[i, j] = True.
-    Sau attention có residual + LayerNorm + FFN. Không cần torch_geometric."""
+    Sau attention có residual + LayerNorm + FFN. Không cần torch_geometric.
+    v2=True: attention động của GATv2 (LeakyReLU áp lên tổng W_dst h_i + W_src h_j TRƯỚC khi nhân với a)."""
 
-    def __init__(self, dm, heads, drop=0.1):
+    def __init__(self, dm, heads, drop=0.1, v2=False):
         super().__init__()
         assert dm % heads == 0
-        self.h, self.dk = heads, dm // heads
-        self.W = nn.Linear(dm, dm, bias=False)
-        self.a_src = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
-        self.a_dst = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
+        self.h, self.dk, self.v2 = heads, dm // heads, v2
+        self.W = nn.Linear(dm, dm, bias=False)                # nhánh nguồn j, cũng là value
+        if v2:
+            self.Wd = nn.Linear(dm, dm, bias=False)           # nhánh đích i
+            self.a = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
+        else:
+            self.a_src = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
+            self.a_dst = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
         self.ln, self.ln2, self.drop = nn.LayerNorm(dm), nn.LayerNorm(dm), nn.Dropout(drop)
         self.ff = nn.Sequential(nn.Linear(dm, 2 * dm), nn.ReLU(), nn.Linear(2 * dm, dm))
         self.keep, self.attn = False, None
@@ -50,9 +59,14 @@ class GATLayer(nn.Module):
     def forward(self, x, mask):
         B, N, _ = x.shape
         z = self.W(x).view(B, N, self.h, self.dk)
-        es = (z * self.a_src).sum(-1).permute(0, 2, 1)        # (B,h,N) nút nguồn j
-        ed = (z * self.a_dst).sum(-1).permute(0, 2, 1)        # (B,h,N) nút đích i
-        e = F.leaky_relu(ed.unsqueeze(-1) + es.unsqueeze(-2), 0.2)
+        if self.v2:
+            zd = self.Wd(x).view(B, N, self.h, self.dk)
+            s = F.leaky_relu(zd.unsqueeze(2) + z.unsqueeze(1), 0.2)          # (B,i,j,h,dk)
+            e = torch.einsum("bijhd,hd->bhij", s, self.a)
+        else:
+            es = (z * self.a_src).sum(-1).permute(0, 2, 1)    # (B,h,N) nút nguồn j
+            ed = (z * self.a_dst).sum(-1).permute(0, 2, 1)    # (B,h,N) nút đích i
+            e = F.leaky_relu(ed.unsqueeze(-1) + es.unsqueeze(-2), 0.2)
         e = e.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
         al = torch.softmax(e, -1)
         if self.keep:
@@ -107,12 +121,13 @@ class PeptideNet(nn.Module):
             raise ValueError(f"kiến trúc lạ: {kind}")
         if mode not in ALLELE_MODES:
             raise ValueError(f"mode allele lạ: {mode}")
-        if kind == "hgat" and mode != "pseudo":
+        base = GRAPH_V2.get(kind, kind)                           # gat | hgat cho cả bản v2
+        if base == "hgat" and mode != "pseudo":
             raise ValueError("hgat chỉ có bản allele-reliant (cần các nút residue của rãnh HLA)")
-        if kind == "gat" and mode == "id":
+        if base == "gat" and mode == "id":
             raise ValueError("gat chỉ nhận mode none hoặc pseudo")
-        self.kind, self.mode, self.H = kind, mode, H
-        self.inner = kind in ("gat", "hgat")          # allele dùng BÊN TRONG thân, không nối vào cuối
+        self.kind, self.base, self.mode, self.H = kind, base, mode, H
+        self.inner = base in ("gat", "hgat")          # allele dùng BÊN TRONG thân, không nối vào cuối
         self.pe = nn.Linear(H, d) if H else nn.Embedding(21, d)
 
         if kind in ("cnn", "mcnn"):
@@ -132,10 +147,10 @@ class PeptideNet(nn.Module):
         else:
             self.inp = nn.Linear(d, dm)
             self.pos = nn.Parameter(torch.randn(1, L, dm) * 0.02)
-            self.gnn = nn.ModuleList([GATLayer(dm, heads) for _ in range(layers)])
+            self.gnn = nn.ModuleList([GATLayer(dm, heads, v2=kind in GRAPH_V2) for _ in range(layers)])
             ix = torch.arange(L)
             pm = (ix[:, None] - ix[None, :]).abs() <= window          # cạnh dọc chuỗi peptide
-            if kind == "gat":
+            if base == "gat":
                 N = L + (1 if mode == "pseudo" else 0)
                 m = torch.zeros(N, N, dtype=torch.bool)
                 m[:L, :L] = pm
@@ -175,7 +190,7 @@ class PeptideNet(nn.Module):
         if self.kind in ("convnext", "convnextv2"):
             return self.cnx_norm(self.cnx(self.inp(x))).flatten(1)
         h = self.inp(x) + self.pos                                    # (B,9,dm)
-        if self.kind == "gat":
+        if self.base == "gat":
             if self.mode == "pseudo":
                 h = torch.cat([h, self.ag(self.ae(A.long()).flatten(1)).unsqueeze(1)], 1)
         else:
@@ -196,8 +211,8 @@ class PeptideNet(nn.Module):
         return self.head(h).squeeze(1)
 
     def groove_attention(self, X, A):
-        """hgat: attention (B, 9, 34) từ mỗi vị trí peptide tới các residue rãnh, lớp cuối, trung bình các head."""
-        assert self.kind == "hgat"
+        """hgat, hgatv2: attention (B, 9, 34) từ mỗi vị trí peptide tới các residue rãnh, lớp cuối, trung bình các head."""
+        assert self.base == "hgat"
         for layer in self.gnn:
             layer.keep = True
         self.eval()
