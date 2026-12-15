@@ -32,7 +32,9 @@ def run(cfg: dict) -> pd.DataFrame:
     assert is_done(f"{D['final']}/s3.done.json"), "Chưa chạy s3_select"
     sel = json.load(open(f"{D['final']}/selection.json"))
     prov = json.load(open(f"{D['interim']}/provenance.json"))
-    Lh, SEED, K = sel["length"], sel["seed"], cfg["NEG_RATIO"]
+    Lhs = list(sel.get("lengths") or [sel["length"]])      # selection.json của v1 chỉ có "length"
+    SEED, K = sel["seed"], cfg["NEG_RATIO"]
+    NEST = bool(cfg.get("NESTED_FILTER", True))
     panel, hold = sel["panel"], sel["holdout"]
     T, E = pd.Timestamp(sel["T"]), pd.Timestamp(sel["E"])
     LOG = Log()
@@ -62,14 +64,17 @@ def run(cfg: dict) -> pd.DataFrame:
     print(f"Peptide dương đã quan sát (mọi allele, mọi độ dài): {len(global_pos):,}")
 
     # ---------------- 1. phần dương ---------------- #
-    p = agg[(agg.length == Lh) & (agg.n_pos > 0) & (agg.conflict == 0)
-            & (agg.tier_pos_min <= sel["max_pos_tier"])
-            & (agg.allele_resolution == "four_digit") & (agg.human_hla == 1)]
-    p = p[p.allele.isin(panel)]
-    pm = pmap[(pmap.length == Lh) & (pmap.get("promiscuous", 0) == 0)][
+    base = agg[agg.length.isin(Lhs) & (agg.n_pos > 0) & (agg.conflict == 0)
+               & (agg.tier_pos_min <= sel["max_pos_tier"])
+               & (agg.allele_resolution == "four_digit") & (agg.human_hla == 1)
+               & agg.allele.isin(panel)]
+    pm = pmap[pmap.length.isin(Lhs) & (pmap.get("promiscuous", 0) == 0)][
         ["peptide", "protein", "proteins", "group_id"]]
-    p = p.merge(pm, on="peptide", how="inner")
-    LOG(f"1. cặp dương, panel {len(panel)} allele, có protein nguồn", len(p), reset=True)
+    base = base.merge(pm, on="peptide", how="inner")
+    ext_flag = base["ext_test"] if "ext_test" in base else pd.Series(0, index=base.index)
+    pe = base[ext_flag == 1].copy()                  # nguồn ngoài chỉ để kiểm tra (s1b), xử lý riêng bên dưới
+    p = base[ext_flag == 0]
+    LOG(f"1. cặp dương, panel {len(panel)} allele, độ dài {Lhs}, có protein nguồn", len(p), reset=True)
     p = p.assign(protein_split=p.protein.map(psplit.split)).dropna(subset=["protein_split"])
     LOG("2. protein nằm trong pool đã chia", len(p))
     p = p.dropna(subset=["first_date"])
@@ -82,19 +87,55 @@ def run(cfg: dict) -> pd.DataFrame:
     LOG("5. bỏ dữ liệu sau T / allele holdout ở protein train-val", int(keep.sum()),
         "phần bỏ chỉ là không dùng, s1 vẫn giữ")
     p = p[keep].copy()
+    p["is_ext"] = 0
+    if len(pe):
+        # ext_test: chỉ giữ cặp nằm trên group KHÔNG thuộc train/val (không rò rỉ protein), và peptide chưa từng là dương ở nơi khác
+        gsplit = {int(g): v for g, v in json.load(open(f"{D['final']}/splits.json")).items()}
+        gs_ = pe.group_id.map(lambda g: gsplit.get(int(g)))
+        n0 = len(pe)
+        pe = pe[gs_.isna() | (gs_ == "test")]
+        LOG("5b. nguồn ngoài (ext_test): group không thuộc train/val", len(pe), f"bỏ {n0 - len(pe):,}", reset=True)
+        pe = pe[~pe.peptide.isin(set(p.peptide))]
+        LOG("5c. ext_test: peptide chưa có trong dữ liệu dev/test chính", len(pe))
+        pe = pe.dropna(subset=["first_date"]).assign(protein_split="test", is_ext=1)
+        p = pd.concat([p, pe], ignore_index=True)
     p["label"], p["neg_type"], p["parent"] = 1, "pos", ""
 
     # ---------------- 2. decoy ---------------- #
-    print("\n== s4.2 Sinh decoy (N1 chỉ lấy trong cùng tập) ==")
+    print("\n== s4.2 Sinh decoy (N1 chỉ lấy trong cùng tập; cùng độ dài với peptide dương) ==")
     rng = np.random.default_rng(SEED)
     by_split = {}
     for s in ("train", "val", "test"):
         pis = [idx_of[a] for a in psplit.index[psplit.split == s] if a in idx_of]
-        w = np.clip(np.array([len(seqs[i]) - Lh + 1 for i in pis]), 0, None)
-        by_split[s] = (pis, np.cumsum(w))
-        print(f"   {s}: {len(pis):,} protein, {int(w.sum()):,} cửa sổ {Lh}-mer")
+        for k_ in Lhs:
+            w = np.clip(np.array([len(seqs[i]) - k_ + 1 for i in pis]), 0, None)
+            by_split[(s, k_)] = (pis, np.cumsum(w))
+            print(f"   {s}: {len(pis):,} protein, {int(w.sum()):,} cửa sổ {k_}-mer")
 
-    def draw(pis, cum, k):
+    # Lọc ligand lồng nhau (v2): peptide bị cắt cụt một hai đầu của một ligand đã biết (hoặc ngược lại, kéo dài ra) thường cũng
+    # là ligand, nên không phải là decoy tốt. Loại decoy là đoạn con của dương dài hơn, hoặc chứa một dương ngắn hơn.
+    sub_longer = {k_: set() for k_ in Lhs}
+    if NEST:
+        for x in global_pos:
+            for k_ in Lhs:
+                if k_ < len(x):
+                    sub_longer[k_].update(x[i:i + k_] for i in range(len(x) - k_ + 1))
+        print(f"   lọc ligand lồng nhau: {sum(len(v) for v in sub_longer.values()):,} đoạn con của dương dài hơn")
+
+    def nested(q):
+        k_ = len(q)
+        if q in sub_longer.get(k_, ()):
+            return True
+        for m in range(min(Lhs), k_):
+            for i in range(k_ - m + 1):
+                if q[i:i + m] in global_pos:
+                    return True
+        return False
+
+    def ok_decoy(q):
+        return q not in global_pos and not (NEST and nested(q))
+
+    def draw(pis, cum, Lk, k):
         out, tries = set(), 0
         if not len(pis) or cum[-1] == 0:
             return out
@@ -103,11 +144,11 @@ def run(cfg: dict) -> pd.DataFrame:
             j = int(np.searchsorted(cum, rng.random() * cum[-1], side="right"))
             j = min(j, len(pis) - 1)
             s = seqs[pis[j]]
-            if len(s) < Lh:
+            if len(s) < Lk:
                 continue
-            i = rng.integers(len(s) - Lh + 1)
-            q = s[i:i + Lh]
-            if q not in global_pos:
+            i = rng.integers(len(s) - Lk + 1)
+            q = s[i:i + Lk]
+            if ok_decoy(q):
                 out.add(q)
         return out
 
@@ -115,7 +156,7 @@ def run(cfg: dict) -> pd.DataFrame:
         out = set()
         for _ in range(k * 12):
             q = "".join(rng.permutation(list(pep)))
-            if q != pep and q not in global_pos:
+            if q != pep and ok_decoy(q):
                 out.add(q)
             if len(out) >= k:
                 break
@@ -123,26 +164,26 @@ def run(cfg: dict) -> pd.DataFrame:
 
     rows = []
     for r in p.itertuples():
-        sp = r.protein_split
-        pis, cum = by_split[sp]
-        for q in draw(pis, cum, K):
-            rows.append((q, r.allele, "N1", r.peptide, sp, r.protein, r.group_id))
+        sp, Lk = r.protein_split, len(r.peptide)
+        pis, cum = by_split[(sp, Lk)]
+        for q in draw(pis, cum, Lk, K):
+            rows.append((q, r.allele, "N1", r.peptide, sp, r.protein, r.group_id, r.is_ext))
         own = [idx_of[a] for a in str(r.proteins).split(";") if a in idx_of]
         if own:
-            ow = np.cumsum(np.clip([len(seqs[i]) - Lh + 1 for i in own], 0, None))
-            for q in draw(own, ow, K):
-                rows.append((q, r.allele, "N2", r.peptide, sp, r.protein, r.group_id))
+            ow = np.cumsum(np.clip([len(seqs[i]) - Lk + 1 for i in own], 0, None))
+            for q in draw(own, ow, Lk, K):
+                rows.append((q, r.allele, "N2", r.peptide, sp, r.protein, r.group_id, r.is_ext))
         for q in shuffled(r.peptide, K):
-            rows.append((q, r.allele, "N3", r.peptide, sp, r.protein, r.group_id))
+            rows.append((q, r.allele, "N3", r.peptide, sp, r.protein, r.group_id, r.is_ext))
     dec = pd.DataFrame(rows, columns=["peptide", "allele", "neg_type", "parent",
-                                      "protein_split", "protein", "group_id"])
+                                      "protein_split", "protein", "group_id", "is_ext"])
     dec = dec.drop_duplicates(["peptide", "allele", "neg_type"])
     dec["label"] = 0
     print("  ", dec.neg_type.value_counts().to_dict())
 
     # ---------------- 3. gộp, gán split cho experiments.py ---------------- #
     cols = ["peptide", "allele", "label", "neg_type", "protein_split", "protein", "group_id",
-            "parent", "pmids", "n_studies", "first_date", "tier_pos_min"]
+            "parent", "pmids", "n_studies", "first_date", "tier_pos_min", "is_ext"]
     dec["pmids"] = ""            # decoy không có nghiên cứu hay ngày của riêng nó
     dec["n_studies"] = 0
     dec["first_date"] = pd.NaT
@@ -156,12 +197,16 @@ def run(cfg: dict) -> pd.DataFrame:
     dt = dt.fillna(pd.to_datetime(par_date, errors="coerce"))
     late = dt > T
     full["split"] = np.where(
-        full.protein_split != "test", "dev",
-        np.where(ah, "allele_holdout", np.where(late, "temporal", "conv_test")))
+        full.is_ext == 1, "ext_test",
+        np.where(full.protein_split != "test", "dev",
+                 np.where(ah, "allele_holdout", np.where(late, "temporal", "conv_test"))))
+    full["length"] = full.peptide.str.len()
     full["fold"] = np.where(full.protein_split == "train", 1,
                             np.where(full.protein_split == "val", 0, -1))
     full = full.drop_duplicates(["peptide", "allele", "neg_type"])
     LOG("7. sau khử trùng cuối", len(full))
+    for k_ in Lhs:
+        print(f"      {k_}-mer: {int((full.length == k_).sum()):,} dòng, {int(((full.length == k_) & (full.label == 1)).sum()):,} dương")
 
     # Cùng một chuỗi 9-mer có thể được rút làm decoy ở hai tập khác nhau, khi nó xuất
     # hiện trong cả một protein train lẫn một protein test. Mô hình sẽ thấy chính chuỗi
@@ -174,6 +219,7 @@ def run(cfg: dict) -> pd.DataFrame:
                                f"lỗi ở union-find của s2, không được bỏ qua")
         full = full[~full.peptide.isin(bad)]
     LOG("8. bỏ decoy trùng chuỗi giữa hai tập", len(full), f"({len(bad):,} chuỗi)")
+    full = full.drop(columns=["is_ext"])
     full.to_csv(f"{D['final']}/dataset.csv.gz", index=False)
     LOG.save(f"{D['final']}/curation_log.csv")
 
@@ -187,8 +233,10 @@ def run(cfg: dict) -> pd.DataFrame:
 
     chk("cột bắt buộc cho experiments.py",
         {"peptide", "allele", "label", "neg_type", "split", "fold"} <= set(d.columns))
-    chk(f"mọi peptide là {Lh}-mer của 20 acid amin chuẩn",
-        bool(d.peptide.str.fullmatch(f"[{''.join(sorted(AA))}]{{{Lh}}}").all()))
+    chk(f"mọi peptide có độ dài thuộc {Lhs} và gồm 20 acid amin chuẩn",
+        bool(d.peptide.str.fullmatch(f"[{''.join(sorted(AA))}]+").all()) and bool(d.peptide.str.len().isin(Lhs).all()))
+    chk("mỗi decoy cùng độ dài với peptide dương mà nó đối chiếu",
+        bool((d[d.label == 0].peptide.str.len() == d[d.label == 0].parent.str.len()).all()))
     chk("allele đều thuộc panel", bool(d.allele.isin(panel).all()))
     chk("nhãn nhất quán (pos=1, mọi decoy=0)", bool(((d.neg_type == "pos") == (d.label == 1)).all()))
     chk("mỗi peptide chỉ nằm ở một protein_split",
@@ -214,7 +262,7 @@ def run(cfg: dict) -> pd.DataFrame:
         win[s] = set()
         for a in psplit.index[psplit.split == s]:
             q = seqs[idx_of[a]] if a in idx_of else ""
-            win[s].update(q[i:i + Lh] for i in range(len(q) - Lh + 1))
+            win[s].update(q[i:i + k_] for k_ in Lhs for i in range(len(q) - k_ + 1))
     n1 = d[d.neg_type == "N1"]
     n1s = n1.sample(min(5000, len(n1)), random_state=0) if len(n1) else n1
     chk("N1 (mẫu 5000) nằm trong protein CÙNG TẬP",
@@ -228,10 +276,19 @@ def run(cfg: dict) -> pd.DataFrame:
     chk("allele holdout không xuất hiện ở dev",
         not (set(d.loc[d.split == "dev", "allele"]) & set(hold)))
 
-    # chẩn đoán rò rỉ: 9-mer dùng chung giữa protein train và protein test
+    if NEST:
+        dd_ = d[d.label == 0]
+        ds_ = dd_.sample(min(5000, len(dd_)), random_state=1) if len(dd_) else dd_
+        chk("decoy (mẫu 5000) không lồng nhau với ligand đã biết", not any(nested(q) for q in ds_.peptide))
+    ex_ = d[d.split == "ext_test"]
+    if len(ex_):
+        chk("ext_test: không peptide nào cũng nằm ở dev", not (set(ex_.peptide) & dev_pep))
+        chk("ext_test: chỉ nằm trên protein thuộc tập test (hoặc ngoài pool)", bool((ex_.protein_split == "test").all()))
+
+    # chẩn đoán rò rỉ: k-mer dùng chung giữa protein train và protein test
     shared = win["train"] & win["test"]
     frac = len(shared) / max(1, len(win["test"]))
-    REP.append(f"   {Lh}-mer dùng chung giữa protein train và protein test: "
+    REP.append(f"   {Lhs}-mer dùng chung giữa protein train và protein test: "
                f"{len(shared):,} / {len(win['test']):,} ({100*frac:.3f}% của test)")
     print(REP[-1])
     if frac > 0.01:
@@ -240,7 +297,7 @@ def run(cfg: dict) -> pd.DataFrame:
 
     # ---------------- 5. báo cáo ---------------- #
     print("\nKích thước và chance AUPRC theo tập:")
-    for sp in ("dev", "conv_test", "temporal", "allele_holdout"):
+    for sp in ("dev", "conv_test", "temporal", "allele_holdout", "ext_test"):
         x = d[d.split == sp]
         for sub, lab in (((x.fold == 1), "dev/train"), ((x.fold == 0), "dev/val")) \
                 if sp == "dev" else (((x.index == x.index), sp),):

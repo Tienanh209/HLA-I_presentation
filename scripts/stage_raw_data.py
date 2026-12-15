@@ -28,6 +28,7 @@ FILES = [
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--dataset", default="hla9mer_s2")
+    p.add_argument("--final_subdir", default="final", help="final (v1) hoặc final_v2")
     p.add_argument("--source_dir", default="datasets")
     p.add_argument("--raw_dir", default="data/raw")
     p.add_argument("--force", action="store_true")
@@ -36,6 +37,7 @@ def main():
     dst_dir.mkdir(parents=True, exist_ok=True)
     missing = []
     for rel, name, required in FILES:
+        rel = rel.replace("final/", f"{a.final_subdir}/", 1)
         src, dst = src_dir / rel, dst_dir / name
         if not src.exists():
             (missing if required else []).append(str(src))

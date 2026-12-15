@@ -1,0 +1,107 @@
+# Kế hoạch mở rộng scope để gửi journal
+
+Cập nhật: 15/12/2026. Nền: `manuscript/main.tex` (bản nháp đầy đủ, 37 allele, 9-mer, thí nghiệm A–H, L, T).
+
+## 1. Luận điểm hiện tại và rủi ro khi phản biện
+
+Luận điểm: với 9-mer, PLM đóng băng không hơn one-hot; thiết kế đánh giá (decoy, split, allele) làm điểm số dao động nhiều hơn lựa chọn biểu diễn.
+
+Đây là kết quả âm tính kèm benchmark. Phản biện dễ gặp, theo mức nguy hiểm:
+
+| # | Phản biện | Hiện trạng |
+|---|---|---|
+| 1 | Không so với NetMHCpan-4.1/4.2, MHCflurry 2.0, MixMHCpred trên cùng test | Chưa làm (tự nêu trong Limitations) |
+| 2 | "PLM đóng băng, peptide trần 9-mer" là thiết lập bất lợi cho PLM; chưa thử ngữ cảnh protein nguồn hay fine-tune | Chưa làm; Discussion nêu giả thuyết "ngoài phân phối" nhưng chưa kiểm chứng |
+| 3 | Chỉ 9-mer, 37 allele; công cụ thực tế xử lý 8–11-mer | Pipeline đã giữ 8–11 ở bước lọc, chưa dùng |
+| 4 | Không có kiểm định thống kê (chỉ độ lệch chuẩn 3 seed); chênh 0.004 vs seed spread | Chưa có CI bootstrap, chưa test ghép cặp |
+| 5 | Tập test nhỏ (unseen allele 3 allele, B*27:05 chiếm 292/577; temporal 245 dương) | Đã nêu, chưa khắc phục |
+| 6 | Không có dữ liệu ngoài độc lập (ngoài IEDB) | Chưa có |
+| 7 | Mã và dữ liệu "theo yêu cầu" | Hầu hết journal đòi công khai |
+| 8 | Nhiều bài 2024–2026 báo PLM có lợi (TransHLA/ESM2, PHLA-SiNet/ESM-Pep, BeitAI-pHLA, SiaScoreNet, HLABERT) | Chưa trích và chưa giải thích vì sao kết luận khác |
+
+Về tính mới: các bài PLM ở dòng 8 so sánh khác thiết lập (negative, split, allele khác nhau), nên một so sánh có kiểm soát là khoảng trống thật. Đây là điểm bán chính, nhưng chỉ đứng vững khi dòng 1, 2, 4 được xử lý. (Danh sách bài lấy từ PubMed/web ngày 15/12; cần đọc toàn văn trước khi trích số liệu.)
+
+## 2. Hướng bài báo (cần chốt)
+
+- **H1 (khuyến nghị): benchmark có kiểm soát + kết quả âm tính về PLM.** Giữ khung hiện tại, bổ sung phần 3 (P0 + P1). Phù hợp tạp chí tin sinh học/miễn dịch tin học tầm trung đến khá. Khả thi nhất.
+- **H2: mô hình mới vượt công cụ đã công bố.** Cần thắng NetMHCpan/MHCflurry trên dữ liệu chung; dữ liệu hiện tại (9-mer, 37 allele) khó đủ; rủi ro cao.
+- **H3: resource/dataset paper** (dataset + giao thức split/decoy). Nhẹ hơn nhưng ít trích dẫn hơn; có thể gộp làm một phần của H1.
+
+Tạp chí (theo hiểu biết hiện có, cần kiểm lại phạm vi, phí, chính sách từng nơi trước khi chọn): nhóm vừa sức cho H1 gồm Bioinformatics Advances, BMC Bioinformatics, Computational and Structural Biotechnology Journal, Frontiers in Immunology, GigaScience; nhóm mục tiêu cao hơn gồm Briefings in Bioinformatics, PLOS Computational Biology, Bioinformatics. Chọn sau khi có kết quả P1.
+
+## 3. Công việc, theo giai đoạn
+
+### P0 — Sửa nền (rẻ, bắt buộc)
+1. Công khai mã (repo public) và dữ liệu xử lý (Zenodo/DOI); kiểm tra điều khoản IEDB/UniProt khi phân phối lại. Sửa mục Data and code availability.
+2. Thống kê: 5 seed thay vì 3; CI bootstrap theo cụm protein (không theo peptide); kiểm định ghép cặp giữa các mô hình trên cùng seed. Chỉ khẳng định chênh lệch khi vượt CI.
+3. Quy trình chọn siêu tham số theo validation (CLAUDE.md đã quy định); trong bản thảo T hiện báo trên test, ghi rõ là phân tích độ nhạy.
+4. Kiểm tra nhãn allele: dữ liệu IEDB đơn allele (mono-allelic) hay đa allele đã gán? Nếu có gán bằng công cụ, ghi rõ vì có nguy cơ vòng tròn với NetMHCpan.
+5. Làm tròn tập test: gộp unseen-allele thành LOAO là chính, bỏ phụ thuộc vào B*27:05.
+
+### P1 — Phần quyết định chấp nhận bài (H1)
+6. **Thí nghiệm I — PLM có ngữ cảnh.** Embed peptide kèm ±k residue của protein nguồn (đã có `parent`/fasta), lấy lại 9 vị trí. Kiểm chứng trực tiếp giả thuyết "PLM không thích peptide trần". Cũng cho tín hiệu cắt proteasome.
+7. **Thí nghiệm J — fine-tune PLM** (LoRA hoặc mở vài lớp cuối) trên ESM-2 150M và ESM C 300M; một mốc "có fine-tune" là đủ để nói giới hạn.
+8. **Thí nghiệm K — baseline đã công bố trên cùng test:** NetMHCpan-4.1/4.2, MHCflurry 2.0, MixMHCpred. Lưu ý: (a) các công cụ này có thể đã huấn luyện trên peptide/protein trong test của ta, nên đối chiếu thiên vị có lợi cho họ, cần ghi rõ và ưu tiên tập temporal mở rộng; (b) NetMHCpan cần giấy phép học thuật DTU, bạn cần tự đăng ký; MHCflurry cài bằng pip.
+9. **Mở rộng độ dài 8–11** (tối thiểu 10-mer và 8-mer) hoặc ghi rõ lý do giới hạn 9-mer; tác động tới `data.py`, pseudosequence và pipeline.
+10. PLM cho allele (embedding chuỗi HLA) thay cho pseudosequence, để so công bằng với các bài PLM.
+
+### P2 — Làm bài mạnh hơn (nếu còn thời gian)
+11. Dữ liệu ngoài: một/hai nghiên cứu immunopeptidomics công bố sau thời điểm xuất dữ liệu, không thuộc IEDB hiện có, làm tập temporal lớn hơn.
+12. Hạ lưu: xếp hạng neoepitope/immunogenicity trên một tập công khai nhỏ để cho thấy dùng được.
+13. Hiệu chỉnh (calibration) và phân tích lỗi theo allele, theo độ dài, theo loại decoy.
+
+### P3 — Viết và nộp
+14. Tổng quan tài liệu thật (PLM cho MHC; benchmark/leakage). Bản nháp mới có 22 tài liệu, chưa có mục Related work.
+15. Chuyển bản LaTeX sang mẫu của tạp chí đã chọn; thông tin tác giả/đơn vị (hiện "Anonymous"); cover letter; checklist chính sách dữ liệu/AI của tạp chí.
+
+## 4. Gợi ý thứ tự thực hiện
+P0 (1–2 tuần, chủ yếu code local) → K (baseline, nhanh, quyết định bài có đứng được không) → I → J → 9/10 → P2 → viết. Nên làm K sớm: nếu mô hình thua xa NetMHCpan thì đổi cách đóng khung (benchmark, không phải "tốt nhất") trước khi tốn GPU cho J.
+
+## 5. Ảnh hưởng tới dự án
+- Mã: thêm thí nghiệm mới vào `src/hla/experiments.py` (mã còn trống: I, J, K, M…), module `flank.py` (ngữ cảnh protein), module `baselines.py` (nhập điểm công cụ ngoài), bootstrap trong `metrics.py`/`summary.py`.
+- Chạy trên Colab: I, J cần L4/A100; K chạy CPU. Theo CLAUDE.md, sẽ nói rõ notebook/cell/tham số mỗi lần cần chạy.
+- `CLAUDE.md` mục "Bài toán & benchmark" còn TODO: cập nhật khi chốt hướng.
+
+---
+
+## 6. Quyết định ngày 15/12/2026: hướng H2 (mô hình mới), H1 là phương án dự phòng
+
+### 6.1 Phạm vi dữ liệu đã chốt
+| Mục | Chọn | Hệ quả |
+|---|---|---|
+| Độ dài | **8–11** | Dựng lại dataset; N1 (ngẫu nhiên proteome) và N3 (xáo trộn) tạo theo từng độ dài; N2 lấy cùng độ dài từ cùng protein. Mọi thí nghiệm chạy lại. Pipeline `scripts/data_pipeline/` đang "đóng băng": phải mở lại (s3_select, s4_build). |
+| Allele | **khoảng 80–100** | Lấy allele có ít nhất N dương (N chốt sau khi đếm trên dữ liệu thật, chưa đếm). LOAO và unseen-allele có nhiều allele hơn. Pseudosequence phải tạo được cho mọi allele. |
+| Nguồn | **IEDB (nền) + Sarkizova 2020 đơn allele + tập test độc lập sau 2024** | Sarkizova: hơn 185.000 peptide, 95 dòng đơn allele; kiểm tra trùng với IEDB và giấy phép trước khi dùng. Tập sau 2024: tìm và tải thủ công, dùng làm tập test cuối, không dùng để chọn mô hình. |
+
+Việc phải làm trước khi tin kết quả so sánh: kiểm tra peptide/nghiên cứu trùng giữa tập test và dữ liệu huấn luyện công khai của từng công cụ ngoài (chưa xác nhận được NetMHCpan-4.2 có dùng Sarkizova hay không).
+
+### 6.2 Mô hình đề xuất: ESM-C + GINE / Gated-GIN
+Đồ thị có số nút thay đổi: L nút peptide (L = 8..11) + 34 nút rãnh HLA (hoặc một nút allele như hiện nay). GINE: `h_i' = MLP((1+eps) h_i + sum_j ReLU(h_j + W_e e_ij))`. Gated-GIN (định nghĩa dùng ở đây, cần bạn xác nhận hoặc chỉ nguồn nếu ý khác): `z = sigmoid(W_g [h_i ; agg_i])`, `h_i' = z * MLP(...) + (1 - z) * h_i`. Cổng cho phép nút bỏ qua thông điệp; tổng (không phải softmax) giữ được số lượng láng giềng.
+
+Điều kiện nền: ở thí nghiệm B, ESM C 600M đóng băng trên peptide trần cho AUPRC 0.808, thấp hơn one-hot 0.863 (cùng GATv2). Vì vậy "PLM + GINE" không tự động tốt hơn; các thành phần mới dưới đây phải giải thích được vì sao PLM sẽ có ích.
+
+| # | Thành phần mới | Lý do | Ablation |
+|---|---|---|---|
+| N1 | Hợp nhất có cổng giữa PLM và embedding acid amin học được (one-hot) ở đầu vào | Mô hình có thể quay về one-hot khi PLM không giúp | PLM-only, one-hot-only, cổng |
+| N2 | Ngữ cảnh protein nguồn: embed peptide kèm ±k residue, lấy lại các vị trí | PLM quen với chuỗi dài; thêm tín hiệu xử lý proteasome | k = 0, 5, 15 |
+| N3 | PLM cho phía HLA: embed toàn chuỗi HLA, lấy 34 vị trí rãnh | Cùng lý do ở trên, và so công bằng với các bài PLM | pseudosequence vs embedding |
+| N4 | Mã vị trí kép: chỉ số từ đầu N và từ đầu C | Anchor PΩ dịch theo độ dài 8–11 | bỏ từng mã |
+| N5 (tuỳ chọn) | Đặc trưng cạnh peptide–rãnh từ túi B/F (cấu trúc), nút ở hai đầu peptide nối với túi tương ứng | Dùng đúng điểm mạnh của GINE (đặc trưng cạnh) | có/không đặc trưng cạnh |
+
+### 6.3 Đóng góp dự kiến (xếp theo độ chắc chắn)
+1. Giao thức đánh giá (split theo cụm protein, 3 loại decoy, temporal, study-holdout, LOAO, tập ngoài sau 2024): đã có, mở rộng sang 8–11 và 80–100 allele. Đứng được dù mô hình mới không thắng.
+2. Bằng chứng có kiểm soát về khi nào PLM có ích: đóng băng, có ngữ cảnh, fine-tune, có cổng (mở rộng kết quả A/B hiện tại).
+3. Mô hình đồ thị nhận độ dài 8–11 với allele chưa thấy, so với GATv2 và công cụ đã công bố (chỉ nêu "tốt hơn" nếu CI không chạm nhau trên tập ngoài).
+
+### 6.4 Thứ tự thực hiện
+- **Bước 0 (không cần dựng lại dữ liệu):** thêm `gine` và `gatedgin` vào `nets.py`, chạy thí nghiệm C trên dataset 9-mer hiện có, so với GATv2 (0.865). Nếu không tốt hơn, bỏ hoặc đổi thiết kế sớm.
+- **Bước 1:** chạy K trên dataset hiện có để biết vị thế so với MHCflurry (rẻ).
+- **Bước 2:** dựng dataset v2 (8–11, 80–100 allele, + Sarkizova, + tập sau 2024). Dùng `run_name` mới, không trộn với kết quả cũ.
+- **Bước 3:** N1–N4 (rồi N5), ablation từng cái.
+- **Bước 4:** K, LOAO, tập ngoài; viết bài (dự phòng: đóng khung H1 nếu mô hình không thắng).
+
+### 6.5 Trạng thái dựng dataset v2 (16/12/2026)
+- Code pipeline đã sửa và chạy thử bằng dữ liệu tổng hợp (s1b, s2, s3, s3d, s4: 0 lỗi kiểm tra): `scripts/data_pipeline/` (xem README ở đó), data.ipynb mục 1c.
+- **Chưa chạy trên dữ liệu thật.** Ba việc cần bạn: (1) tải bảng peptide Sarkizova 2020 và các nghiên cứu sau 2024 vào `datasets/raw/external/` (tôi không tải; kiểm tra giấy phép và định dạng cột), (2) chạy cell A của mục 1c rồi đọc báo cáo s1b: nếu hầu hết cặp Sarkizova đã là dương trong IEDB thì nguồn đó không thêm gì mới, (3) chạy cell B, đọc bảng `[6.0]`, chốt ngưỡng allele để có 80-100 allele.
+- Giới hạn đã biết: ngưỡng `MIN_POS_PER_ALLELE=200`, `MIN_STUDIES=3`, `MAX_TOP_STUDY_SHARE=0.9` là đoán, chưa dựa trên số đếm thật. Số protein mỗi tập (600/200/200) giữ như v1; với 4 độ dài và nhiều allele hơn, dataset sẽ lớn hơn v1 vài lần (NEG_RATIO=20), có thể cần giảm NEG_RATIO hoặc cache.
+- Mô hình hiện tại (nets, PLM, features) cố định 9 vị trí nên chỉ chạy trên phần 9-mer của v2; mô hình độ dài biến thiên (GINE/Gated-GIN) là bước sau.

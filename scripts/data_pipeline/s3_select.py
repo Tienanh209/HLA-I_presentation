@@ -35,19 +35,21 @@ def load(cfg):
 
 def run(cfg: dict) -> dict:
     D, agg, pmap, prov = load(cfg)
-    Lh, SEED = cfg["LENGTH"], cfg["SEED"]
+    Lhs, SEED = list(cfg["LENGTHS"]), cfg["SEED"]
+    if "ext_test" in agg:                       # nguồn ngoài chỉ để kiểm tra (s1b): không tham gia chọn panel / pool
+        agg = agg[agg.ext_test == 0]
     d_dl = pd.Timestamp(prov["download_date"])
 
     # ---------------- 1. lọc phần dương dùng được ---------------- #
-    p = agg[(agg.length == Lh) & (agg.n_pos > 0) & (agg.conflict == 0)
+    p = agg[agg.length.isin(Lhs) & (agg.n_pos > 0) & (agg.conflict == 0)
             & (agg.tier_pos_min <= cfg["MAX_POS_TIER"])]
-    print(f"Độ dài {Lh}, tier dương <= {cfg['MAX_POS_TIER']}, bỏ cặp xung đột: "
+    print(f"Độ dài {Lhs}, tier dương <= {cfg['MAX_POS_TIER']}, bỏ cặp xung đột: "
           f"{len(p):,} cặp, {p.allele.nunique():,} allele")
     print("   theo độ phân giải allele:", p.groupby("allele_resolution").size().to_dict())
     p = p[(p.allele_resolution == "four_digit") & (p.human_hla == 1)]
-    pm = pmap[(pmap.length == Lh) & (pmap.get("promiscuous", 0) == 0)][
+    pm = pmap[pmap.length.isin(Lhs) & (pmap.get("promiscuous", 0) == 0)][
         ["peptide", "protein", "proteins", "n_proteins", "group_id"]]
-    n_pro = int((pmap.length == Lh).sum()) - len(pm)
+    n_pro = int(pmap.length.isin(Lhs).sum()) - len(pm)
     if n_pro:
         print(f"   loại {n_pro:,} peptide 'lang thang' (khớp quá nhiều protein)")
     n_before = len(p)
@@ -63,6 +65,18 @@ def run(cfg: dict) -> dict:
     ac["n_studies"] = cnt.groupby("allele").size().reindex(ac.index).fillna(0).astype(int)
     ac["top_study_share"] = (cnt.groupby("allele").max() / ac.n_pos).reindex(ac.index).round(3)
     ac["n_proteins"] = p.groupby("allele").protein.nunique().reindex(ac.index).fillna(0).astype(int)
+    for L_ in Lhs:                                   # số dương theo độ dài (để thấy allele nào thiếu 8-mer / 11-mer)
+        ac[f"n_pos_{L_}"] = p[p.length == L_].groupby("allele").size().reindex(ac.index).fillna(0).astype(int)
+    # Bảng khảo sát (chỉ đếm, không dùng kết quả mô hình): số allele đủ điều kiện theo từng tổ hợp ngưỡng.
+    # Đọc bảng này rồi chốt MIN_POS_PER_ALLELE / MIN_STUDIES / MAX_TOP_STUDY_SHARE trong config, chạy lại s3.
+    print("\n[6.0] Số allele đủ điều kiện (n_pos >= hàng, n_studies >= 3 | top_study_share <= cột):")
+    for ms in (2, 3, 5):
+        tab0 = {}
+        for sh in (0.8, 0.9, 1.0):
+            tab0[f"share<={sh}"] = {thr: int(((ac.n_pos >= thr) & (ac.n_studies >= ms) & (ac.top_study_share <= sh)).sum())
+                                    for thr in (100, 200, 300, 500, 1000)}
+        print(f"   n_studies >= {ms}:")
+        print("      " + pd.DataFrame(tab0).rename_axis("n_pos >=").to_string().replace("\n", "\n      "))
     ac["eligible"] = (ac.n_pos >= cfg["MIN_POS_PER_ALLELE"]) & (ac.n_studies >= cfg["MIN_STUDIES"])
     if cfg.get("MAX_TOP_STUDY_SHARE"):
         drop = ac.eligible & (ac.top_study_share > cfg["MAX_TOP_STUDY_SHARE"])
@@ -208,12 +222,15 @@ def run(cfg: dict) -> dict:
             print(f"   CẢNH BÁO: {k} chỉ gồm {int(r.n_study)} nghiên cứu và {int(r.n_allele)} allele. "
                   f"Nó đo mấy thí nghiệm cụ thể chứ không đo 'dữ liệu mới hơn'. "
                   f"Đổi T, hoặc bỏ cách đánh giá này và ghi rõ lý do.")
+    print("\nDương theo độ dài x tập:")
+    print(pd.concat([v.assign(tap=k) for k, v in sets.items()]).groupby(["length", "tap"]).size()
+          .unstack(fill_value=0).to_string())
     print("\nDương theo allele x tập:")
     allsets = pd.concat([v.assign(tap=k) for k, v in sets.items()])
     print(allsets.groupby(["allele", "tap"]).size().unstack(fill_value=0).to_string())
 
     # ---------------- 7. lưu ---------------- #
-    sel = dict(length=Lh, max_pos_tier=cfg["MAX_POS_TIER"], panel=panel, holdout=hold,
+    sel = dict(lengths=Lhs, max_pos_tier=cfg["MAX_POS_TIER"], panel=panel, holdout=hold,
                max_group_proteins=cap_g, n_proteins_skipped_big_group=n_skipped_prot,
                T=str(T.date()), E=str(E.date()), download_date=str(d_dl.date()),
                min_ligands_per_protein=thr, seed=SEED,

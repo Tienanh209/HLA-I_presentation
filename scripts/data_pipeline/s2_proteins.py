@@ -262,10 +262,11 @@ def run(cfg: dict) -> pd.DataFrame:
     ptab = pd.DataFrame(trows).sort_values("n_pos_total", ascending=False)
     ptab.to_csv(f"{D['interim']}/protein_table.csv", index=False)
 
-    Lh = cfg["LENGTH"]
+    Lhs = cfg["LENGTHS"]
     print(f"   protein_map: {len(pmap):,} peptide | protein_table: {len(ptab):,} protein")
-    print(f"\nNgưỡng MIN_LIGANDS_PER_PROTEIN cho {Lh}-mer (bảng để chọn ở s3):")
-    col = f"n_pos_{Lh}"
+    print(f"\nNgưỡng MIN_LIGANDS_PER_PROTEIN cho độ dài {Lhs} (bảng để chọn ở s3):")
+    ptab["n_pos_sel"] = ptab[[f"n_pos_{L}" for L in Lhs]].sum(axis=1)
+    col = "n_pos_sel"
     for thr in (1, 2, 3, 5, 10, 20, 50):
         sub = ptab[ptab[col] >= thr]
         print(f"   >= {thr:>3} ligand: {len(sub):>7,} protein | "

@@ -16,8 +16,13 @@ BASE_DEFAULT = "/content/drive/MyDrive/s1156052/HLA-I_presentation"
 AA = set("ACDEFGHIKLMNPQRSTVWY")
 UA = {"User-Agent": "Mozilla/5.0 (s1156052 HLA-I presentation pipeline)"}
 
+# Cấu hình để dựng lại BẢN v1 (37 allele, 9-mer, đã có trong datasets/final): truyền make_cfg(**V1_OVERRIDES).
+V1_OVERRIDES = dict(VERSION="", LENGTHS=[9], TOP_K_ALLELES=41, MIN_POS_PER_ALLELE=500, MIN_STUDIES=5,
+                    MAX_TOP_STUDY_SHARE=0.8, NESTED_FILTER=False)
+
 CFG = dict(
     BASE=BASE_DEFAULT,
+    VERSION="_v2",           # hậu tố thư mục interim/final của bản đang dựng; "" = bản v1 (datasets/interim, datasets/final)
 
     # ------------------------- s1: thu thập ------------------------- #
     LIGAND_FILE=None,        # None = tự tìm trong datasets/raw, chưa có thì tải, lỗi thì hộp chọn tệp
@@ -43,13 +48,14 @@ CFG = dict(
                                  # và loại khỏi dataset vì không gán được tập một cách sạch sẽ
 
     # ------------------------- s3: chọn ----------------------------- #
-    LENGTH=9,                # độ dài peptide của bài toán
+    LENGTHS=[8, 9, 10, 11],  # v2: các độ dài peptide của bài toán (bản v1 chỉ có 9)
     MAX_POS_TIER=1,          # nhãn dương dùng tier <= giá trị này (1 = cellular MS; 2 = thêm MS khác)
-    TOP_K_ALLELES=41,        # Stage 1: 41 allele đủ điều kiện (s3b_panel). Bộ cũ: 15.
+    TOP_K_ALLELES=100,       # v2: trần số allele (mục tiêu 80-100). v1: 41 (còn 37 sau lọc).
     ALLELES=None,            # None = top-K theo số dương; hoặc danh sách chỉ định tay
-    MIN_POS_PER_ALLELE=500,
-    MIN_STUDIES=5,
-    MAX_TOP_STUDY_SHARE=0.8,    # loại allele mà một nghiên cứu chiếm quá 80% số dương (B*15:02, B*08:01, B*35:01...)
+    MIN_POS_PER_ALLELE=200,  # TẠM THỜI: số dương tính trên CẢ các độ dài. s3 in bảng số allele theo ngưỡng; chốt sau khi đọc bảng đó
+    MIN_STUDIES=3,           # TẠM THỜI (v1: 5)
+    MAX_TOP_STUDY_SHARE=0.9,    # TẠM THỜI (v1: 0.8). Allele đơn allele (Sarkizova...) thường do MỘT nghiên cứu chiếm gần hết;
+                                # nới ngưỡng này thì giữ được chúng, đổi lại số dương của allele đó phụ thuộc một phòng thí nghiệm
     MIN_LIGANDS_PER_PROTEIN=10,  # protein phải có tối thiểu ngần này peptide dương mới vào pool.
                                  # SỐ PROTEIN mỗi tập được cố định, nên ngưỡng này quyết định lượng dữ liệu:
                                  # ngưỡng 3 ~13 ligand/protein, ngưỡng 10 ~22, ngưỡng 20 ~35.
@@ -64,7 +70,15 @@ CFG = dict(
     T="2023-12-31",          # mốc thời gian, chốt TRƯỚC khi xem kết quả mô hình
     E=None,                  # None = ngày tải - 6 tháng
 
+    # ------------------------- s1b: nguồn ngoài IEDB ------------------ #
+    # Mỗi nguồn là một dict, ví dụ (đường dẫn tính từ datasets/raw/):
+    #   dict(name="sarkizova2020", path="external/sarkizova2020.csv", peptide="peptide", allele="allele",
+    #        pmid="31844290", date="2020-02-01", role="train")     # role: train (vào dữ liệu như IEDB) | ext_test (chỉ để kiểm tra)
+    # Cột `allele` được chuẩn hoá về HLA-A*02:01. Nguồn ext_test: chỉ giữ cặp (peptide, allele) CHƯA có trong IEDB.
+    EXTERNAL=[],
+
     # ------------------------- s4: dựng dataset --------------------- #
+    NESTED_FILTER=True,      # v2: decoy không được là đoạn con / đoạn mẹ của ligand đã biết (cắt cụt ligand thường cũng là ligand)
     NEG_RATIO=20,            # số decoy mỗi loại trên mỗi peptide dương (chốt 20; bản dựng đầu dùng 10, s4 tự lưu thành *_neg10.*)
     SEED=20260101,
 
@@ -90,8 +104,10 @@ def make_cfg(**kw) -> dict:
 
 def dirs(cfg: dict) -> dict:
     b = cfg["BASE"]
-    return dict(code=f"{b}/code", raw=f"{b}/datasets/raw", interim=f"{b}/datasets/interim",
-                final=f"{b}/datasets/final", figures=f"{b}/figures",
+    v = cfg.get("VERSION", "")
+    return dict(code=f"{b}/code", raw=f"{b}/datasets/raw", interim=f"{b}/datasets/interim{v}",
+                interim_src=f"{b}/datasets/interim",        # đầu ra của s1 (IEDB gốc); s1b chép từ đây sang interim{v}
+                final=f"{b}/datasets/final{v}", figures=f"{b}/figures",
                 runs=f"{b}/results/runs", tables=f"{b}/results/tables", materials=f"{b}/materials")
 
 

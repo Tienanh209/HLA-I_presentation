@@ -14,3 +14,22 @@ Sang giai đoạn train, chỉ cần 3 file, đặt vào `data/raw/hla9mer_s2/` 
 | `datasets/final/dataset.csv.gz` | `data/raw/hla9mer_s2/dataset.csv.gz` |
 | `datasets/raw/hla_prot.fasta` | `data/raw/hla9mer_s2/hla_prot.fasta` |
 | `datasets/final/panel/panel_allele_table.csv` | `data/raw/hla9mer_s2/panel_allele_table.csv` |
+
+## Bản v2 (8-11-mer, nhiều allele, nguồn ngoài IEDB)
+
+Dựng bằng `run_v2.py` (data.ipynb mục 1c), kết quả ở `datasets/interim_v2` và `datasets/final_v2`; bản v1 (`datasets/final`) giữ nguyên.
+Không chạy lại s1: `s1b_external.py` chép đầu ra của s1 sang `interim_v2` rồi (nếu có) gộp nguồn ngoài (`EXTERNAL` trong `config.py`).
+
+| Bước | File | Việc |
+|---|---|---|
+| s1b | `s1b_external.py` | nhập nguồn ngoài; báo cặp đã có trong IEDB và số dương IEDB mang đúng PMID (kiểm tra bài đó đã nằm trong IEDB chưa) |
+| s2 | `s2_proteins.py` | như cũ (đã xử lý 8-11) |
+| s3 | `s3_select.py` | `LENGTHS`, in bảng `[6.0]` (số allele theo ngưỡng); ngưỡng allele trong config là **tạm thời**, chốt sau khi đọc bảng |
+| s3d | `s3d_panel_table.py` | bảng lân cận allele (twin / intermediate / isolated) cho thí nghiệm L |
+| s4 | `s4_build.py` | decoy theo từng độ dài; lọc ligand lồng nhau (`NESTED_FILTER`); split `ext_test` |
+
+Khác v1:
+- Decoy cùng độ dài với dương mà nó đối chiếu; không là đoạn con của dương dài hơn, cũng không chứa dương ngắn hơn (cắt cụt ligand thường cũng là ligand).
+- `ext_test` (nguồn vai trò `ext_test`): chỉ cặp (peptide, allele) chưa có trong IEDB, chỉ nằm trên protein thuộc tập test hoặc ngoài pool, peptide chưa xuất hiện ở dev. Không dùng để chọn panel, pool hay mô hình.
+- Cột mới `length`. Dựng lại v1: `make_cfg(**V1_OVERRIDES)`.
+- Chưa kiểm trên dữ liệu thật: chỉ chạy thử bằng dữ liệu tổng hợp (0 lỗi kiểm tra). Số allele, kích thước tập, độ lớn dataset chỉ biết sau khi chạy trên Colab.

@@ -1,7 +1,7 @@
 """Tiền xử lý data HLA-I presentation: raw -> data/processed/<ds>/ + thống kê.
 
 Đầu vào (data/raw/<ds>/), là đầu ra của pipeline thu thập (scripts/data_pipeline/, xem README ở đó):
-  dataset.csv.gz            cột: peptide, allele, label, neg_type (pos|N1|N2|N3), split (dev|conv_test|temporal|allele_holdout),
+  dataset.csv.gz            cột: peptide, allele, label, neg_type (pos|N1|N2|N3), split (dev|conv_test|temporal|allele_holdout|ext_test),
                             fold (1 train, 0 valid, -1 test), protein, protein_split, group_id, parent, pmids, n_studies,
                             first_date, tier_pos_min
   hla_prot.fasta            IPD-IMGT/HLA (pseudosequence NetMHCpan 34 vị trí)
@@ -53,7 +53,7 @@ def prepare_one(ds: str, raw_dir: Path, out_dir: Path, inventory_dir: Path) -> d
         raise SystemExit(f"{f} thiếu cột {miss}")
     df = df[REQUIRED + [c for c in OPTIONAL if c in df.columns]].copy()
     df["neg_type"] = df["neg_type"].replace({"N4": "N3"})
-    assert df.peptide.str.len().eq(9).all(), "dataset phải toàn 9-mer"
+    assert df.peptide.str.len().between(8, 11).all(), "peptide phải dài 8 đến 11 (v1: toàn 9-mer, v2: 8 đến 11)"
     df["label"] = df["label"].astype("int8")
     df["fold"] = df["fold"].astype("int8")
     for c in ("pmids", "parent", "protein", "protein_split", "first_date"):
@@ -67,8 +67,9 @@ def prepare_one(ds: str, raw_dir: Path, out_dir: Path, inventory_dir: Path) -> d
     # splits/default.json: chỉ số dòng (theo thứ tự parquet) của train / valid / từng tập test
     dev = df.split == "dev"
     splits = {"train": df.index[dev & (df.fold == 1)].tolist(), "valid": df.index[dev & (df.fold == 0)].tolist()}
-    for s in ("conv_test", "temporal", "allele_holdout"):
-        splits[s] = df.index[df.split == s].tolist()
+    for s in ("conv_test", "temporal", "allele_holdout", "ext_test"):
+        if (df.split == s).any():
+            splits[s] = df.index[df.split == s].tolist()
     (out / "splits" / "default.json").write_text(json.dumps(splits))
 
     pos = df.label == 1
@@ -76,6 +77,8 @@ def prepare_one(ds: str, raw_dir: Path, out_dir: Path, inventory_dir: Path) -> d
     stats = {
         "dataset": ds, "n_rows": int(len(df)), "n_alleles": int(df.allele.nunique()), "n_pos": int(pos.sum()),
         "peptide_length": by(df.peptide.str.len().value_counts()),
+        "pos_by_length": by(df[pos].peptide.str.len().value_counts()),
+        "pos_by_split_length": {s: by(g.peptide.str.len().value_counts()) for s, g in df[pos].groupby("split")},
         "rows_by_split_negtype": {s: by(g.neg_type.value_counts()) for s, g in df.groupby("split")},
         "pos_by_split": by(df[pos].split.value_counts()),
         "pos_per_allele": {s: by(g.allele.value_counts()) for s, g in df[pos].groupby("split")},

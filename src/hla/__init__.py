@@ -9,7 +9,8 @@ Cấu trúc:
   nets         kiến trúc: cnn, mcnn, bilstm, convnext, convnextv2, gat, gatv2, hgat, hgatv2 và MLP
   models       Spec (cú pháp tên mô hình) và Session (huấn luyện, dự đoán, đánh giá)
   results      lưu kết quả, chạy lại bỏ qua dòng đã xong
-  experiments  A, B, C, D, E, F, G, H
+  experiments  A, B, C, D, E, F, G, H, K
+  baselines    K: xuất tập test, nhập điểm công cụ đã công bố
   loao         L: leave-one-allele-out
   summary      bảng tóm tắt
   runner       chạy mọi thứ

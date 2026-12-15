@@ -7,7 +7,7 @@ import pandas as pd
 
 TITLES = [("A", "A: ablation 2x2, đầu vào x classifier"), ("B", "B: encoder peptide nào tốt nhất"),
           ("C", "C: classifier nào"), ("E", "E: mã hoá allele (free / id / reliant)"), ("F", "F: dữ liệu công bố sau T"),
-          ("H", "H: rò rỉ theo nghiên cứu")]
+          ("H", "H: rò rỉ theo nghiên cứu"), ("K", "K: so với công cụ đã công bố")]
 
 
 def tune_table(S, R):
@@ -95,5 +95,5 @@ def summarize(S):
         s = T[T.exp == e]
         if len(s):
             log(f"\n--- {title} ---")
-            log(s[["model", "auprc", "auprc_sd", "auprc_ci_lo", "auprc_ci_hi", "rec90", "auroc", "seeds"]]
+            log(s[["model", "test_set", "auprc", "auprc_sd", "auprc_ci_lo", "auprc_ci_hi", "rec90", "auroc", "seeds"]]
                 .sort_values("auprc", ascending=False).round(3).to_string(index=False))

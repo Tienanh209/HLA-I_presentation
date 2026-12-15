@@ -25,7 +25,7 @@ def apply_device_policy(cfg, gpu, log, plan=False):
     """Không có GPU thì DỪNG, trừ khi allow_cpu. Tránh chạy nhầm PLM giả hoặc nhỏ mà tưởng là 650M."""
     if cfg.plm is None:
         cfg.plm = "650M" if (gpu or not cfg.allow_cpu) else "fake"
-    plm_exps = PLM_EXPERIMENTS | (set("CDEFGHLT") if cfg.main_input == "plm" else set())
+    plm_exps = PLM_EXPERIMENTS | (set("CDEFGHKLT") if cfg.main_input == "plm" else set())
     if gpu or not (set(cfg.run) & plm_exps):
         return
     if plan:

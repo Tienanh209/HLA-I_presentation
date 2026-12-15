@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields
 from ..utils import project_path
 
 BIG_PLMS = ("150M", "650M", "esmc300m", "esmc600m", "protbert", "prott5")     # cần GPU
-ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "L", "T"]
+ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "K", "L", "T"]
 
 
 @dataclass
@@ -21,6 +21,9 @@ class Config:
     run_name: str = "stage1_gpu"        # kết quả vào results/<run_name>/ ; đổi tên khi đổi dataset hoặc PLM
     run: list = field(default_factory=lambda: ["A", "B", "C", "E", "L"])
     seeds: list = field(default_factory=lambda: [1, 2, 3])
+
+    lengths: list = field(default_factory=lambda: [9])   # độ dài peptide dùng; dataset v2 có 8-11, nhưng mô hình hiện tại cố định 9
+                                                         # (nets/plm/features giả định 9 vị trí). Mô hình độ dài biến thiên: giai đoạn sau.
 
     # ---- huấn luyện ----
     train_neg: str = "N2"
@@ -40,7 +43,7 @@ class Config:
     emb_dir: str = "/content/emb_cache"  # embedding đã tính (ổ cục bộ cho nhanh)
     cache_rows: int | None = 100_000     # số hàng dev vào pool cố định. None = không giới hạn.
                                          # NEG_RATIO 10 -> 20 nên nâng 50k -> 100k để giữ số dương trong pool gần như cũ
-    cache_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout"])
+    cache_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout", "ext_test"])   # ext_test chỉ có ở dataset v2
     cache_negs: list | None = None       # None = chỉ train_neg. D cần ["N1","N2","N3"]
 
     # ---- kiến trúc ----
@@ -73,6 +76,9 @@ class Config:
     loao_alleles: list | None = None
     loao_min_pos: int | None = None      # None = min_per_allele_test
     panel_table: str | None = None       # panel_allele_table.csv; None = <data_dir>/<dataset>/panel_allele_table.csv
+
+    # ---- K: so với công cụ đã công bố (src/hla/baselines.py) ----
+    k_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout"])   # tập test dùng cho K
 
     tune_alleles: list = field(default_factory=lambda: ["reliant", "free"])   # T: quét ở các chế độ allele nào
 
@@ -120,6 +126,8 @@ class Config:
         assert self.train_neg in ("N1", "N2", "N3"), f"train_neg lạ: {self.train_neg}"
         assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2"), f"main lạ: {self.main}"
         assert self.main_input in ("onehot", "plm"), f"main_input lạ: {self.main_input}"
+        assert list(self.lengths) == [9], (f"lengths={self.lengths}: nets/plm/features hiện giả định đúng 9 vị trí, nên chỉ chạy được "
+                                            f"[9]. Dataset v2 (8-11) cần mô hình độ dài biến thiên (giai đoạn GINE).")
         assert self.dmodel % self.heads == 0, "dmodel phải chia hết cho heads"
         from .models import HP_KEYS
         bad = [k for k in self.tune_grid if k not in HP_KEYS]

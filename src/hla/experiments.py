@@ -17,6 +17,7 @@ là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat, hgat
   E  Mã hoá allele none / id / pseudo, từng allele, và allele holdout cố định
   F  Dữ liệu công bố sau mốc T          G  Tái khám phá anchor (đột biến từng vị trí)
   H  Rò rỉ theo nghiên cứu              L  Leave-one-allele-out (module loao)
+  K  So với công cụ đã công bố (MHCflurry, NetMHCpan...) trên cùng hàng test (module baselines)
 """
 from __future__ import annotations
 
@@ -171,7 +172,14 @@ def jobs_T(S, dry=False) -> Iterator[Job]:
             yield Job("T", base + suffix, sp, neg)
 
 
-JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "T": jobs_T}
+def jobs_K(S) -> Iterator[Job]:
+    """K: main (allele-reliant, pan-allele nên so được với công cụ ngoài) trên các tập test của k_splits.
+    Điểm công cụ ngoài được nhập riêng bởi baselines.import_scores."""
+    for split in S.cfg.k_splits:
+        yield Job("K", _main_name(S, "reliant"), split, S.cfg.train_neg, True)
+
+
+JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "K": jobs_K, "T": jobs_T}
 TITLES = {
     "A": "A: ablation 2x2, đầu vào (aac | PLM chính) x classifier (LR | main); free và reliant",
     "B": "B: encoder peptide nào tốt nhất (cùng classifier, cùng số hàng; free và reliant)",
@@ -181,6 +189,7 @@ TITLES = {
     "F": "F: dữ liệu công bố sau T",
     "G": "G: tái khám phá anchor (đột biến từng vị trí), main",
     "H": "H: rò rỉ theo nghiên cứu",
+    "K": "K: main so với công cụ đã công bố trên cùng hàng test",
     "L": "L: leave-one-allele-out (main: free / id / reliant)",
     "T": "T: siêu tham số của main (từng tham số một; chọn theo AUPRC validation)",
 }
@@ -332,3 +341,6 @@ def run_experiment(S, code):
                 S.failures.append((f"C attention_map {nm}", f"{type(e).__name__}: {str(e)[:120]}"))
     elif code == "G":
         run_anchor(S)
+    elif code == "K":
+        from .baselines import import_scores
+        import_scores(S)

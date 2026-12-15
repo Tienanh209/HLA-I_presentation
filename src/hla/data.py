@@ -87,6 +87,11 @@ class Data:
             df["sheld"] = False
             log("dataset không có pmids/parent: bỏ thí nghiệm H")
         df["neg_type"] = df["neg_type"].replace({"N4": "N3"})
+        n_all = len(df)
+        df = df[df.peptide.str.len().isin(cfg.lengths)].reset_index(drop=True)
+        if len(df) != n_all:
+            log(f"lọc theo độ dài {cfg.lengths}: {len(df):,}/{n_all:,} hàng")
+        assert len(df), f"dataset không có peptide độ dài {cfg.lengths}"
         # dấu vân tay dataset, tính TRƯỚC khi giới hạn pool, để Runner phát hiện dataset đã đổi
         self.dataset_id = f"{len(df)}|{df.allele.nunique()}|{int(df.label.sum())}"
         log(f"dataset: {len(df):,} hàng, {df.allele.nunique()} allele")
