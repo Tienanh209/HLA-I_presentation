@@ -32,6 +32,7 @@ class PLMStore:
             return self._model[tag]
         self.free()
         mid, hc = PLM_IDS.get(tag, tag), self.cfg.hf_cache
+        remote = False                            # ESM C: True nếu phải dùng mã nguồn từ hub (xem bên dưới)
         if "prot_t5" in mid:
             from transformers import T5EncoderModel
             mod = T5EncoderModel.from_pretrained(mid, cache_dir=hc)
@@ -40,23 +41,36 @@ class PLMStore:
             from transformers import BertModel
             mod = BertModel.from_pretrained(mid, cache_dir=hc)
         elif "ESMC" in mid:
-            # ESM C (EvolutionaryScale / Biohub). Cần transformers đủ mới có lớp ESMC; nếu AutoModel báo không nhận ra
-            # thì chạy: pip install -U transformers (hoặc cài từ nguồn)
+            # ESM C (EvolutionaryScale / Biohub). transformers >= 5 có sẵn bản port (EsmcModel): nạp thẳng, không cần
+            # gói `esm`. Đã kiểm trên Colab (transformers 5.24): biohub/ESMC-300M -> (n, 11, 960), 11 = <cls> + 9 + <eos>.
+            # Dự phòng: trust_remote_code chạy gói `esm` (pip install esm zstd ...), dễ vỡ vì thiếu phụ thuộc.
             from transformers import AutoModel
-            mod = AutoModel.from_pretrained(mid, cache_dir=hc, trust_remote_code=True)
+            try:
+                mod = AutoModel.from_pretrained(mid, cache_dir=hc)
+            except Exception as e:                # noqa: BLE001
+                self.log(f"   ESM C: bản port của transformers lỗi ({type(e).__name__}); thử trust_remote_code")
+                remote = True
+                mod = AutoModel.from_pretrained(mid, cache_dir=hc, trust_remote_code=True)
         else:
             from transformers import AutoModel
             mod = AutoModel.from_pretrained(mid, cache_dir=hc)
         try:
             from transformers import AutoTokenizer
             tok = AutoTokenizer.from_pretrained(mid, do_lower_case=False, cache_dir=hc,
-                                                **({"trust_remote_code": True} if "ESMC" in mid else {}))
+                                                **({"trust_remote_code": True} if remote else {}))
         except Exception as e:
-            # ProtBert không dựng được tokenizer bằng transformers: tự đọc vocab.txt và ghép [CLS] + 9 residue + [SEP]
-            self.log(f"   tokenizer của transformers lỗi ({type(e).__name__}); tự dựng từ vocab.txt")
             from huggingface_hub import hf_hub_download
-            with open(hf_hub_download(mid, "vocab.txt", cache_dir=hc)) as fh:
-                tok = ("manual", {w.strip(): i for i, w in enumerate(fh)})
+            if "prot_t5" in mid:
+                # ProtT5: transformers đọc spiece.model qua protobuf và vỡ khi protobuf của Colab không khớp. Dùng thẳng
+                # thư viện sentencepiece (không cần protobuf): mỗi acid amin một mảnh "▁X", rồi </s>
+                self.log(f"   tokenizer của transformers lỗi ({type(e).__name__}); dùng sentencepiece trực tiếp")
+                import sentencepiece as spm
+                tok = ("t5", spm.SentencePieceProcessor(model_file=hf_hub_download(mid, "spiece.model", cache_dir=hc)))
+            else:
+                # ProtBert không dựng được tokenizer bằng transformers: tự đọc vocab.txt và ghép [CLS] + 9 residue + [SEP]
+                self.log(f"   tokenizer của transformers lỗi ({type(e).__name__}); tự dựng từ vocab.txt")
+                with open(hf_hub_download(mid, "vocab.txt", cache_dir=hc)) as fh:
+                    tok = ("manual", {w.strip(): i for i, w in enumerate(fh)})
         self._model[tag] = (tok, mod.to(self.dev).eval(), "prot_" in mid)
         return self._model[tag]
 
@@ -79,9 +93,15 @@ class PLMStore:
         for i in range(0, len(peps), bs):
             b = peps[i:i + bs]
             if isinstance(tok, tuple):
-                v = tok[1]
-                cls, sep, unk = v.get("[CLS]", 2), v.get("[SEP]", 3), v.get("[UNK]", 1)
-                ids = torch.tensor([[cls] + [v.get(a, unk) for a in p] + [sep] for p in b])
+                if tok[0] == "t5":                # sentencepiece: 9 mảnh + </s>
+                    sp = tok[1]
+                    rows = [sp.encode(" ".join(p)) + [sp.eos_id()] for p in b]
+                    assert all(len(r) == L + 1 for r in rows), f"ProtT5: số mảnh khác {L + 1}: {rows[0]}"
+                    ids = torch.tensor(rows)
+                else:
+                    v = tok[1]
+                    cls, sep, unk = v.get("[CLS]", 2), v.get("[SEP]", 3), v.get("[UNK]", 1)
+                    ids = torch.tensor([[cls] + [v.get(a, unk) for a in p] + [sep] for p in b])
                 tk = {"input_ids": ids.to(self.dev), "attention_mask": torch.ones_like(ids).to(self.dev)}
             else:
                 tk = tok([" ".join(p) for p in b] if spaced else b, return_tensors="pt", padding=True).to(self.dev)
