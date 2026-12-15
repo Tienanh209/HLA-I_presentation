@@ -163,9 +163,10 @@ def jobs_T(S, dry=False) -> Iterator[Job]:
     cfgs, skipped = tune_configs(S)
     if skipped and not dry:
         S.log(f"   T: bỏ cấu hình dmodel không chia hết cho heads: {skipped}")
-    base = _main_name(S, "reliant")
-    for _, suffix in cfgs:
-        yield Job("T", base + suffix, sp, neg)
+    for amode in S.cfg.tune_alleles:                       # reliant và free: allele có đổi siêu tham số tốt nhất không?
+        base = _main_name(S, amode)
+        for _, suffix in cfgs:
+            yield Job("T", base + suffix, sp, neg)
 
 
 JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "T": jobs_T}

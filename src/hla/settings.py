@@ -74,6 +74,8 @@ class Config:
     loao_min_pos: int | None = None      # None = min_per_allele_test
     panel_table: str | None = None       # panel_allele_table.csv; None = <data_dir>/<dataset>/panel_allele_table.csv
 
+    tune_alleles: list = field(default_factory=lambda: ["reliant", "free"])   # T: quét ở các chế độ allele nào
+
     # ---- T: quét siêu tham số của main (từng tham số một quanh giá trị mặc định; chọn theo AUPRC validation) ----
     tune_grid: dict = field(default_factory=lambda: {
         "layers": [1, 2, 4], "heads": [1, 2, 8], "dmodel": [32, 128, 256], "window": [1, 4, 8],

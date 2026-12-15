@@ -11,32 +11,36 @@ TITLES = [("A", "A: ablation 2x2, đầu vào x classifier"), ("B", "B: encoder 
 
 
 def tune_table(S, R):
-    """T: mỗi dòng một cấu hình siêu tham số của main. Chọn theo AUPRC VALIDATION (cột val), không theo test.
-    Chỉ đổi MỘT tham số mỗi lần quanh mặc định, nên không thấy tương tác giữa các tham số."""
+    """T: mỗi dòng một cấu hình siêu tham số của main, tách theo chế độ allele (reliant | free). Chọn theo AUPRC VALIDATION
+    (cột val), không theo test. Chỉ đổi MỘT tham số mỗi lần quanh mặc định, nên không thấy tương tác giữa các tham số."""
     t = R[(R.exp == "T") & (R.test_set == f"conv_test|{S.cfg.train_neg}")].copy()
     if t.empty:
         return
+    t["allele"] = t.model.map(lambda m: "free" if "!free" in m else "reliant" if "!reliant" in m else "id" if "!id" in m else "")
     t["config"] = t.model.str.extract(r"~([^@]+)")[0].fillna("default")
     t["param"] = t.config.str.split("=").str[0].replace("default", "(mặc định)")
     for c in ("val_auprc", "n_params", "train_sec"):
         if c not in t:
             t[c] = np.nan
-    g = t.groupby(["param", "config"], sort=False)
-    T = g.agg(seeds=("seed", "nunique"), val=("val_auprc", "mean"), val_sd=("val_auprc", "std"),
-              test=("auprc", "mean"), test_sd=("auprc", "std"), rec90=("rec90", "mean"),
-              n_params=("n_params", "mean"), sec=("train_sec", "mean")).reset_index()
-    d = T[T.param == "(mặc định)"]
-    if len(d):
-        T["val_vs_default"] = T.val - float(d.val.iloc[0])
-        T["test_vs_default"] = T.test - float(d.test.iloc[0])
-    T["best_by_val"] = T.val == T.val.max()
-    T.round(4).to_csv(f"{S.cfg.tables_dir}/tune_{S.cfg.main}.csv", index=False)
-    log = S.log
-    log(f"\n--- T: siêu tham số của {S.cfg.main}, từng tham số một quanh mặc định (chọn theo val, báo cáo test) ---")
-    log(T.round(4).to_string(index=False))
-    b = T.loc[T.val.idxmax()]
-    log(f"   tốt nhất theo validation: {b.config} (val {b.val:.4f}, test {b.test:.4f}). Lưu ý: nếu chênh lệch nhỏ hơn "
-        f"độ lệch giữa seed thì chưa nói được gì; đổi một tham số mỗi lần nên bỏ qua tương tác.")
+    parts = []
+    for amode, ta in t.groupby("allele", sort=False):
+        g = ta.groupby(["param", "config"], sort=False)
+        T = g.agg(seeds=("seed", "nunique"), val=("val_auprc", "mean"), val_sd=("val_auprc", "std"),
+                  test=("auprc", "mean"), test_sd=("auprc", "std"), rec90=("rec90", "mean"),
+                  n_params=("n_params", "mean"), sec=("train_sec", "mean")).reset_index()
+        d = T[T.param == "(mặc định)"]
+        if len(d):
+            T["val_vs_default"] = T.val - float(d.val.iloc[0])
+            T["test_vs_default"] = T.test - float(d.test.iloc[0])
+        T["best_by_val"] = T.val == T.val.max()
+        T.insert(0, "allele", amode)
+        parts.append(T)
+        S.log(f"\n--- T: siêu tham số của {S.cfg.main} ({amode}), từng tham số một quanh mặc định (chọn theo val, báo cáo test) ---")
+        S.log(T.drop(columns="allele").round(4).to_string(index=False))
+        b = T.loc[T.val.idxmax()]
+        S.log(f"   tốt nhất theo validation ({amode}): {b.config} (val {b.val:.4f}, test {b.test:.4f}). Lưu ý: nếu chênh lệch "
+              f"nhỏ hơn độ lệch giữa seed thì chưa nói được gì; đổi một tham số mỗi lần nên bỏ qua tương tác.")
+    pd.concat(parts).round(4).to_csv(f"{S.cfg.tables_dir}/tune_{S.cfg.main}.csv", index=False)
 
 
 def decoy_matrix(S, T):
