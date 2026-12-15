@@ -44,13 +44,15 @@ class Config:
     cache_negs: list | None = None       # None = chỉ train_neg. D cần ["N1","N2","N3"]
 
     # ---- kiến trúc ----
-    archs: list = field(default_factory=lambda: ["cnn", "mcnn", "bilstm", "gat", "hgat"])   # classifier của C
+    archs: list = field(default_factory=lambda: ["cnn", "mcnn", "bilstm", "convnext", "convnextv2", "gat", "hgat"])   # classifier của C
     c_plm_archs: list | None = None      # None = hai classifier reliant tốt nhất ở C chạy lại trên PLM
     main: str = "gat"                    # classifier dùng cho D, F, G, H
     heads: int = 4
     dmodel: int = 64
     gat_layers: int = 3
     gat_window: int = 2
+    cnx_blocks: int = 3                  # số khối ConvNeXt (convnext, convnextv2)
+    cnx_kernel: int = 7                  # kernel depthwise của ConvNeXt
     contact_json: str | None = None      # tuỳ chọn cho hgat: {"matrix": 9 hàng x 34 cột, 0/1}
 
     # ---- LOAO (thí nghiệm L) ----
@@ -95,7 +97,7 @@ class Config:
         bad = [e for e in self.run if e not in ALL_EXPERIMENTS]
         assert not bad, f"thí nghiệm lạ {bad}; hợp lệ: {ALL_EXPERIMENTS}"
         assert self.train_neg in ("N1", "N2", "N3"), f"train_neg lạ: {self.train_neg}"
-        assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat"), f"main lạ: {self.main}"
+        assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "convnext", "convnextv2"), f"main lạ: {self.main}"
         assert self.dmodel % self.heads == 0, "dmodel phải chia hết cho heads"
         if "D" in self.run:
             negs = self.cache_negs or [self.train_neg]

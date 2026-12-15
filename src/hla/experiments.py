@@ -8,7 +8,7 @@ là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat chỉ
        aac+LR -> onehot+LR -> onehot+MLP -> CNN -> PLM+CNN -> PLM+GAT
   B  Biểu diễn peptide nào tốt nhất: cố định MLP, đổi biểu diễn
        (onehot, BLOSUM, AAC+DPC; mean / từng vị trí / onehot+từng vị trí của mỗi PLM).
-  C  Classifier nào: cnn, mcnn, bilstm, gat, hgat (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
+  C  Classifier nào: cnn, mcnn, bilstm, convnext, convnextv2, gat, hgat (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
 
   D  Ma trận decoy N1/N2/N3 (huấn luyện x kiểm tra)
   E  Mã hoá allele none / id / pseudo, từng allele, và allele holdout cố định

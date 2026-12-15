@@ -27,7 +27,7 @@ SMOKE = dict(dataset="sample", data_dir="data_sample/processed", run_name="smoke
              run=["A", "B", "C", "D", "E", "F", "G", "H", "L"], seeds=[1], epochs=1, n_boot=10,
              min_per_allele_test=5, loao_min_pos=5, max_train_rows=3000, sklearn_rows=3000,
              cache_rows=None, cache_negs=["N1", "N2", "N3"], allow_cpu=True, batch=256,
-             archs=["cnn", "mcnn", "bilstm", "gat", "hgat"], main="gat")
+             archs=["cnn", "mcnn", "bilstm", "convnext", "convnextv2", "gat", "hgat"], main="gat")
 
 
 def parse_args():

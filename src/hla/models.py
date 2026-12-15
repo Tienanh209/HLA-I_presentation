@@ -38,7 +38,7 @@ AMODE = {"free": "none", "reliant": "pseudo"}
 
 @dataclass(frozen=True)
 class Spec:
-    kind: str                 # cnn | mcnn | bilstm | gat | hgat | plm | mlp | lr
+    kind: str                 # cnn | mcnn | bilstm | convnext | convnextv2 | gat | hgat | plm | mlp | lr
     opt: str = ""             # với plm: kiến trúc; với mlp, lr: biểu diễn; với kiến trúc thuần: none|id|pseudo
     amode: str = ""           # free | reliant | "" (xem net_mode)
     plm: str = ""             # tag PLM nếu mô hình dùng PLM
@@ -130,7 +130,8 @@ class Session:
     def make_net(self, kind, H, mode):
         c = self.cfg
         return PeptideNet(kind, H, mode, len(self.data.alleles), heads=c.heads, dm=c.dmodel,
-                          layers=c.gat_layers, window=c.gat_window, contact=self.contact)
+                          layers=c.gat_layers, window=c.gat_window, contact=self.contact,
+                          cnx_blocks=c.cnx_blocks, cnx_kernel=c.cnx_kernel)
 
     def _ins(self, d, tag=None):
         P = torch.tensor(self.plm.embed(d.pep, tag)) if tag else torch.tensor(d.P)

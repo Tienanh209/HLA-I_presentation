@@ -15,6 +15,10 @@ Kiến trúc (kind):
           bản pseudo thêm MỘT nút allele nối với mọi vị trí (gat không có mode id)
   hgat    đồ thị dị thể: 9 nút peptide + 34 nút residue rãnh HLA; cạnh peptide-rãnh đầy đủ
           (attention tự học) hoặc theo bản đồ tiếp xúc nếu có. Chỉ có mode pseudo.
+  convnext    ConvNeXt 1D: chiếu lên dm kênh, rồi các khối (depthwise Conv1d kernel 7, LayerNorm,
+              MLP 1x1 mở rộng gấp 4 với GELU, layer scale, residual). Không downsample (chỉ 9 vị trí).
+  convnextv2  như convnext nhưng thay layer scale bằng GRN (global response normalization) giữa
+              hai lớp 1x1. Allele đi vào như cnn: nối vào cuối trước head.
 """
 from __future__ import annotations
 
@@ -24,7 +28,7 @@ import torch.nn.functional as F
 
 from .data import L
 
-NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat")
+NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "convnext", "convnextv2")
 ALLELE_MODES = ("none", "id", "pseudo")
 
 
@@ -58,9 +62,46 @@ class GATLayer(nn.Module):
         return self.ln2(x + self.ff(x))
 
 
+class GRN(nn.Module):
+    """Global response normalization (ConvNeXt V2) cho tensor (B, N, C): chuẩn hoá L2 theo chiều vị trí."""
+
+    def __init__(self, dim):
+        super().__init__()
+        self.gamma = nn.Parameter(torch.zeros(1, 1, dim))
+        self.beta = nn.Parameter(torch.zeros(1, 1, dim))
+
+    def forward(self, x):
+        gx = x.norm(p=2, dim=1, keepdim=True)
+        nx = gx / (gx.mean(dim=-1, keepdim=True) + 1e-6)
+        return self.gamma * (x * nx) + self.beta + x
+
+
+class ConvNeXtBlock1d(nn.Module):
+    """Khối ConvNeXt 1D. v2=False: layer scale (khởi tạo 1e-6); v2=True: GRN, không layer scale."""
+
+    def __init__(self, dim, kernel=7, v2=False):
+        super().__init__()
+        self.dw = nn.Conv1d(dim, dim, kernel, padding=kernel // 2, groups=dim)
+        self.norm = nn.LayerNorm(dim, eps=1e-6)
+        self.pw1 = nn.Linear(dim, 4 * dim)
+        self.grn = GRN(4 * dim) if v2 else None
+        self.pw2 = nn.Linear(4 * dim, dim)
+        self.gamma = None if v2 else nn.Parameter(1e-6 * torch.ones(dim))
+
+    def forward(self, x):                                   # x: (B, N, C)
+        h = self.dw(x.transpose(1, 2)).transpose(1, 2)
+        h = F.gelu(self.pw1(self.norm(h)))
+        if self.grn is not None:
+            h = self.grn(h)
+        h = self.pw2(h)
+        if self.gamma is not None:
+            h = self.gamma * h
+        return x + h
+
+
 class PeptideNet(nn.Module):
     def __init__(self, kind, H, mode, n_ids, d=32, ch=48, hid=128, heads=4, dm=64,
-                 layers=3, window=2, contact=None):
+                 layers=3, window=2, contact=None, cnx_blocks=3, cnx_kernel=7):
         super().__init__()
         if kind not in NET_KINDS:
             raise ValueError(f"kiến trúc lạ: {kind}")
@@ -78,6 +119,12 @@ class PeptideNet(nn.Module):
             ks = (1, 3, 5, 7) if kind == "mcnn" else (3,)
             self.convs = nn.ModuleList([nn.Conv1d(d, ch, k, padding=k // 2) for k in ks])
             dim = len(ks) * ch * L
+        elif kind in ("convnext", "convnextv2"):
+            self.inp = nn.Linear(d, dm)
+            self.cnx = nn.Sequential(*[ConvNeXtBlock1d(dm, cnx_kernel, v2=(kind == "convnextv2"))
+                                       for _ in range(cnx_blocks)])
+            self.cnx_norm = nn.LayerNorm(dm, eps=1e-6)
+            dim = dm * L
         elif kind == "bilstm":
             self.convs = nn.ModuleList([nn.Conv1d(d, ch, k, padding=k // 2) for k in (1, 3, 5, 7)])
             self.lstm = nn.LSTM(4 * ch, hid // 2, batch_first=True, bidirectional=True)
@@ -125,6 +172,8 @@ class PeptideNet(nn.Module):
         if self.kind in ("cnn", "mcnn", "bilstm"):
             h = torch.cat([torch.relu(c(x.transpose(1, 2))) for c in self.convs], 1)
             return self.lstm(h.transpose(1, 2))[0].flatten(1) if self.kind == "bilstm" else h.flatten(1)
+        if self.kind in ("convnext", "convnextv2"):
+            return self.cnx_norm(self.cnx(self.inp(x))).flatten(1)
         h = self.inp(x) + self.pos                                    # (B,9,dm)
         if self.kind == "gat":
             if self.mode == "pseudo":
