@@ -80,8 +80,9 @@ CFG = dict(
 
     # ------------------------- s4: dựng dataset --------------------- #
     NESTED_FILTER=True,      # v2: decoy không được là đoạn con / đoạn mẹ của ligand đã biết (cắt cụt ligand thường cũng là ligand)
-    NEG_RATIO=10,            # số decoy mỗi loại trên mỗi peptide dương. v2: 10 (chance AUPRC theo từng loại decoy 0.091) vì dương nhiều gấp 4;
-                             # v1: 20 (chance 0.048)
+    NEG_RATIO=20,            # số decoy mỗi loại trên mỗi peptide dương: 20 như v1, và khớp BigMHC (test: 45.409 ligand / 900.592 âm, khoảng 1:20).
+                             # Không có chuẩn chung (MHCflurry 2.0 huấn luyện với 99 decoy mỗi hit cùng protein; nhiều bài khác 1:1 hoặc 1:5).
+                             # Dựng 20 để có thể hạ xuống 1:1, 1:5, 1:10 khi đánh giá bằng cách đặt trọng số cho âm (xem plan, metrics.curves có tham số w).
     SEED=20260101,
 
     # ------------------------- s8: hình ------------------------------ #
