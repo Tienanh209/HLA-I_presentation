@@ -5,7 +5,7 @@ Mọi mô hình trong A, B, C chạy HAI phiên bản (hậu tố !free / !relia
 là câu hỏi của S2: allele giúp được bao nhiêu, ở đâu. hgat chỉ có !reliant (cần các nút của rãnh HLA).
 
   A  Ablation: baseline đi lên từ đâu, mỗi bước thêm MỘT thứ.
-       aac+LR -> onehot+LR -> onehot+MLP -> CNN -> PLM+CNN -> PLM+mCNN
+       aac+LR -> onehot+LR -> onehot+MLP -> CNN -> PLM+CNN -> PLM+GAT
   B  Biểu diễn peptide nào tốt nhất: cố định MLP, đổi biểu diễn
        (onehot, BLOSUM, AAC+DPC; mean / từng vị trí / onehot+từng vị trí của mỗi PLM).
   C  Classifier nào: cnn, mcnn, bilstm, gat, hgat (one-hot); hai classifier reliant tốt nhất chạy lại trên PLM chính.
@@ -53,7 +53,7 @@ def jobs_A(S) -> Iterator[Job]:
                    "mlp:onehot",    # + phi tuyến
                    "cnn"):          # + motif cục bộ chia sẻ trọng số
             yield Job("A", f"{nm}!{m}", sp, neg)
-        for arch in ("cnn", "mcnn"):  # + PLM thay cho one-hot, rồi + motif nhiều độ dài
+        for arch in ("cnn", "gat"):   # + PLM thay cho one-hot, rồi + attention giữa các vị trí (gat thay mcnn)
             yield Job("A", f"plm:{arch}!{m}#{tag}", sp, neg)
 
 
