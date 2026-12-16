@@ -69,7 +69,7 @@ class Data:
         import pyarrow.parquet as pq
         hdr = pq.ParquetFile(path).schema.names
         self.has_study = "pmids" in hdr and "parent" in hdr
-        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late") if c in hdr]
+        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late", "ext_known") if c in hdr]
         df = pd.read_parquet(path, columns=["peptide", "allele", "label", "neg_type", "split", "fold"] + extra)
         if self.has_study:
             # nghiên cứu nguồn của mỗi hàng: dương lấy từ pmids; decoy thừa hưởng từ peptide dương mà nó đối chiếu
@@ -190,6 +190,24 @@ class Data:
             d = d.sample(cap, random_state=seed)
         return self._dataset(d)
 
+    def train_ratio(self, ratio, types, seed):
+        """Huấn luyện với `ratio` âm cho mỗi dương: MỌI dương train (dev, fold 1) cộng `ratio` x số dương âm lấy ngẫu nhiên (cố định theo seed)
+        từ các decoy loại `types` (trộn đều nếu nhiều loại). Không giới hạn max_train_rows. Cần dataset có đủ âm mỗi dương
+        (v3: NEG_RATIO_TRAIN x số loại >= ratio) và cache_rows=null (pool cache chỉ giữ một loại decoy)."""
+        key = ("tr", ratio, tuple(types), seed)
+        if key not in self._cache:
+            df = self.df[(self.df.split == "dev") & (self.df.fold == 1)]
+            pos = df[df.neg_type == "pos"]
+            pool = df[df.neg_type.isin(types)]
+            n = int(round(ratio * len(pos)))
+            if len(pool) < n:
+                raise ValueError(f"tỉ lệ 1:{ratio} cần {n:,} âm nhưng train chỉ có {len(pool):,} âm loại {list(types)}: dựng lại với "
+                                 f"NEG_RATIO_TRAIN lớn hơn, và đặt cache_rows=null (pool cache chỉ giữ một loại decoy)")
+            neg = pool.sample(n, random_state=seed)
+            self.log(f"   train 1:{ratio} ({'+'.join(types)}): {len(pos):,} dương + {len(neg):,} âm")
+            self._cache[key] = self._dataset(pd.concat([pos, neg]).sample(frac=1, random_state=seed))
+        return self._cache[key]
+
     def train_val(self, neg, seed, held=None):
         """Train = dev trừ fold 0; val = fold 0. Có thể giới hạn theo nghiên cứu (held=False cho H)."""
         key = ("tv", neg, seed, held)
@@ -209,6 +227,9 @@ class Data:
                 self._cache[key] = self._dataset(d[~d.peptide.isin(seen)])
             elif split in ("test_pre", "test_post"):                  # dataset v3: phần cũ / mới (cột late) của tập test
                 self._cache[key] = self.get(["test"], neg, late=(split == "test_post"))
+            elif split in ("ext_novel", "ext_known"):                 # dataset v3: ngoài IEDB hoàn toàn mới / đã có trong IEDB (cột ext_known)
+                d = self.df[(self.df.split == "ext_test") & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
+                self._cache[key] = self._dataset(d[d.ext_known.astype(bool) == (split == "ext_known")])
             else:
                 self._cache[key] = self.get([split], neg)
         return self._cache[key]

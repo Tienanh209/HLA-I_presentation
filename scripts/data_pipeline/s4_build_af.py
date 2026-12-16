@@ -40,7 +40,10 @@ def run(cfg: dict) -> pd.DataFrame:
                       parse_dates=["first_date"], keep_default_na=False, na_values=[""])
     pos[["n_flank", "c_flank"]] = pos[["n_flank", "c_flank"]].fillna("")
     psplit = pd.read_csv(f"{D['final']}/protein_split.csv").set_index("protein")
-    ids, seqs = read_fasta(prov["proteome_file"])
+    pf = prov["proteome_file"]
+    if not os.path.exists(pf):                       # provenance ghi đường dẫn Colab; chạy ở máy khác thì lấy cùng tên trong datasets/raw
+        pf = f"{D['raw']}/{os.path.basename(pf)}"
+    ids, seqs = read_fasta(pf)
     idx_of = {a: i for i, a in enumerate(ids)}
     T = pd.Timestamp(sel["T"])
 
@@ -49,6 +52,7 @@ def run(cfg: dict) -> pd.DataFrame:
     human_pos = set(agg.loc[(agg.n_pos > 0) & agg.allele.astype(str).str.startswith("HLA"), "peptide"])
     print(f"Peptide dương đã quan sát (mọi allele, mọi độ dài): {len(global_pos):,}; người: {len(human_pos):,}")
     pos["is_ext"] = 0
+    pos["ext_known"] = False
     LOG("1. peptide dương IEDB người, có protein và split", len(pos), reset=True)
 
     # ---------------- ext_test: nguồn ngoài chỉ có cột peptide ---------------- #
@@ -65,8 +69,11 @@ def run(cfg: dict) -> pd.DataFrame:
             for p in pep:
                 want.setdefault(p, []).append(s["name"])
         n_all = len(want)
-        want = {p: v for p, v in want.items() if p not in human_pos}
-        LOG("5a. ext_test: peptide chưa có trong IEDB người (mọi allele)", len(want), f"bỏ {n_all - len(want):,}")
+        n_known = sum(p in human_pos for p in want)
+        if not cfg.get("AF_EXT_KEEP_KNOWN", True):
+            want = {p: v for p, v in want.items() if p not in human_pos}
+        LOG("5a. ext_test: peptide của nguồn ngoài", len(want),
+            f"{n_known:,}/{n_all:,} đã có trong IEDB người" + ("" if cfg.get("AF_EXT_KEEP_KNOWN", True) else ", đã bỏ"))
         by_len = {k: {p for p in want if len(p) == k} for k in Lhs}
         hit = {}
         for pi, s in enumerate(seqs):
@@ -97,8 +104,15 @@ def run(cfg: dict) -> pd.DataFrame:
         LOG("5c. ext_test: protein không thuộc train/val", len(pe))
         pe = pe[~pe.peptide.isin(set(pos.peptide))]
         LOG("5d. ext_test: peptide chưa có trong dev/test chính", len(pe))
+        known = pe.peptide.isin(human_pos)
+        cap = int(cfg.get("AF_EXT_KNOWN_MAX", 20000))
+        if known.sum() > cap:                          # peptide đã có trong IEDB (ext_known) rất nhiều: lấy mẫu ngẫu nhiên cố định theo seed
+            keep_known = pe[known].sample(cap, random_state=SEED)
+            pe = pd.concat([pe[~known], keep_known], ignore_index=True)
+        LOG("5e. ext_test: sau khi giới hạn phần đã có trong IEDB", len(pe),
+            f"mới {int((~pe.peptide.isin(human_pos)).sum()):,}, đã có {int(pe.peptide.isin(human_pos).sum()):,} (trần {cap:,})")
         pe = pe.assign(protein_split="test", split="ext_test", fold=-1, n_studies=1, tier_pos_min=1, resolved=False, n_records=1,
-                       late=False, is_ext=1, group_id=pe.group_id.fillna(-1).astype(int))
+                       late=False, is_ext=1, ext_known=pe.peptide.isin(human_pos), group_id=pe.group_id.fillna(-1).astype(int))
         pos = pd.concat([pos, pe[[c for c in pos.columns if c in pe.columns]]], ignore_index=True)
         pos[["n_flank", "c_flank"]] = pos[["n_flank", "c_flank"]].fillna("")
 
@@ -203,9 +217,9 @@ def run(cfg: dict) -> pd.DataFrame:
     dec["label"] = 0
     dec["pmids"], dec["n_studies"], dec["first_date"], dec["tier_pos_min"], dec["resolved"] = "", 0, pd.NaT, 0, False
     dec["n_records"] = 0
-    dec["late"] = False                                   # gán lại từ peptide dương đối chiếu bên dưới
+    dec["late"], dec["ext_known"] = False, False          # gán lại từ peptide dương đối chiếu bên dưới
     cols = ["peptide", "label", "neg_type", "protein_split", "protein", "group_id", "parent", "pmids", "n_studies",
-            "first_date", "tier_pos_min", "resolved", "n_flank", "c_flank", "is_ext", "late"]
+            "first_date", "tier_pos_min", "resolved", "n_flank", "c_flank", "is_ext", "late", "ext_known"]
     full = pd.concat([pos[cols + ["split", "fold"]], dec[cols]], ignore_index=True)
     full = full.reset_index(drop=True)
     LOG("6. tổng dòng (dương + decoy)", len(full), reset=True)
@@ -218,6 +232,9 @@ def run(cfg: dict) -> pd.DataFrame:
     late_of = pos.drop_duplicates("peptide").set_index("peptide").late
     full.loc[d_idx, "late"] = full.loc[d_idx, "parent"].map(late_of).values
     full["late"] = full.late.fillna(False).astype(bool)
+    known_of = pos.drop_duplicates("peptide").set_index("peptide").ext_known
+    full.loc[d_idx, "ext_known"] = full.loc[d_idx, "parent"].map(known_of).values
+    full["ext_known"] = full.ext_known.fillna(False).astype(bool)
     full["fold"] = full.fold.astype("int8")
     full = full.drop_duplicates(["peptide", "neg_type"])
     LOG("7. sau khử trùng", len(full))
@@ -263,7 +280,8 @@ def run(cfg: dict) -> pd.DataFrame:
         f"(dương {fl.get(1, 0):.3f}, decoy {fl.get(0, 0):.3f})")
     ex_ = d[d.split == "ext_test"]
     if len(ex_):
-        chk("ext_test: không peptide nào có trong IEDB người", not (set(ex_[ex_.label == 1].peptide) & human_pos))
+        chk("ext_test (phần mới, ext_known = False): không peptide nào có trong IEDB người",
+            not (set(ex_[(ex_.label == 1) & ~ex_.ext_known].peptide) & human_pos))
         chk("ext_test: không peptide nào ở dev", not (set(ex_.peptide) & dev_pep))
     print("\nKích thước và chance AUPRC theo tập:")
     for sp in ("dev", "test", "ext_test"):
@@ -271,6 +289,8 @@ def run(cfg: dict) -> pd.DataFrame:
         parts = [((x.fold == 1), "dev/train"), ((x.fold == 0), "dev/val")] if sp == "dev" else [((x.index == x.index), sp)]
         if sp == "test":
             parts += [(~x.late, "test_pre"), (x.late, "test_post")]
+        if sp == "ext_test":
+            parts += [(~x.ext_known, "ext_novel"), (x.ext_known, "ext_known")]
         for sub, lab in parts:
             y = x[sub]
             npos = int((y.label == 1).sum())

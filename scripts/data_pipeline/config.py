@@ -90,6 +90,9 @@ CFG = dict(
     # Nguồn ngoài chỉ để kiểm tra (ext_test), chỉ cần cột peptide, đường dẫn tính từ datasets/raw/:
     #   dict(name="pxd073207", path="external/pxd073207_mono.csv", peptide="peptide", date="2026-01-19")
     AF_EXTRA_DECOY_POOL=True,    # N1 của val/test lấy thêm từ protein chưa thuộc train/val/test (chia đôi theo băm); False = chỉ protein cùng tập
+    AF_EXT_KEEP_KNOWN=True,      # True: ext_test giữ cả peptide đã có trong IEDB người (cờ ext_known); báo cáo cả "mới" (ext_novel) lẫn tất cả.
+                                 # False: chỉ giữ peptide chưa có trong IEDB (v3 đầu tiên, rất nhỏ vì 80-100% peptide của dự án mới đã có trong IEDB)
+    AF_EXT_KNOWN_MAX=20000,      # trần số peptide ext_known (đã có trong IEDB) giữ lại, lấy mẫu ngẫu nhiên; phần mới (ext_novel) giữ hết
     AF_EXTERNAL=[],
 
     # ------------------------- s4: dựng dataset --------------------- #
