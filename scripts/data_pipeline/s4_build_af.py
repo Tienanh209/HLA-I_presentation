@@ -102,6 +102,8 @@ def run(cfg: dict) -> pd.DataFrame:
         pos = pd.concat([pos, pe[[c for c in pos.columns if c in pe.columns]]], ignore_index=True)
         pos[["n_flank", "c_flank"]] = pos[["n_flank", "c_flank"]].fillna("")
 
+    global_pos |= set(pos.peptide)          # kể cả peptide ext_test (không có trong IEDB): decoy không được trùng chúng
+
     # ---------------- decoy ---------------- #
     print("\n== s4af.2 Sinh decoy (cùng độ dài, có flank; N1 chỉ lấy trong cùng tập) ==")
     rng = np.random.default_rng(SEED)
