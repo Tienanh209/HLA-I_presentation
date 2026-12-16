@@ -29,7 +29,8 @@ class Config:
                                          # đặt true với lengths=[9] để so gine / vgat với mạng cũ trên cùng 9-mer
     var_models: list = field(default_factory=lambda: [
         "gine!free", "gine!free~flank=1", "gine!free~edge=0", "vgat!free", "vgat!free~flank=1"])   # C ở chế độ var_input
-    var_train: str = "r5"                # var_input: huấn luyện ở tỉ lệ 1:5 trộn N1+N2+N3 ("r5"); "" = chỉ train_neg (xem models.Session.model)
+    var_train: list = field(default_factory=lambda: ["r5N1", "r5N2", "r5N3"])   # var_input: mỗi mô hình huấn luyện RIÊNG trên từng loại decoy,
+                                         # 1:5 mỗi loại ("r5N2" = 1:5 chỉ N2); "r5" = trộn N1+N2+N3; "" = chỉ train_neg. Mỗi phần tử là một lần huấn luyện
 
     # ---- huấn luyện ----
     train_neg: str = "N2"
@@ -84,7 +85,9 @@ class Config:
     panel_table: str | None = None       # panel_allele_table.csv; None = <data_dir>/<dataset>/panel_allele_table.csv
 
     # ---- R: ảnh hưởng của tỉ lệ âm khi HUẤN LUYỆN (dataset v3 allele-free) ----
-    r_ratios: list = field(default_factory=lambda: [1, 5, 10, 20])   # 1:k = k âm cho mỗi dương, trộn N1+N2+N3
+    r_ratios: list = field(default_factory=lambda: [1, 5, 10, 20])   # 1:k = k âm cho mỗi dương, trộn N1+N2+N3 (hoặc từng loại riêng nếu r_by_type)
+    r_by_type: bool = False              # true: mỗi tỉ lệ huấn luyện riêng trên từng loại decoy (@r5N1, @r5N2, @r5N3); v3 train chỉ có 5 âm mỗi dương
+                                         # mỗi loại nên r_ratios phải <= 5 (muốn 1:10, 1:20 mỗi loại thì dựng lại với NEG_RATIO_TRAIN lớn hơn)
     r_tests: list = field(default_factory=lambda: ["N1", "N2", "N3"])  # loại decoy ở tập kiểm tra (tỉ lệ kiểm tra cố định, khoảng 1:20 mỗi loại)
 
     # ---- K: so với công cụ đã công bố (src/hla/baselines.py) ----
@@ -137,6 +140,8 @@ class Config:
         assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat"), f"main lạ: {self.main}"
         assert self.main_input in ("onehot", "plm"), f"main_input lạ: {self.main_input}"
         assert self.lengths and set(self.lengths) <= {8, 9, 10, 11}, f"lengths={self.lengths}: chỉ nhận tập con của 8..11"
+        if isinstance(self.var_train, str):
+            self.var_train = [self.var_train]
         if list(self.lengths) != [9]:
             self.var_input = True
         if self.var_input:

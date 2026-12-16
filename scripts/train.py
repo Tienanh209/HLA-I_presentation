@@ -25,7 +25,7 @@ from src.utils import git_commit_hash, project_path, setup_logger  # noqa: E402
 # smoke test: data giả, mọi thí nghiệm, CPU, PLM giả ('fake'), rất ít bước. Chỉ kiểm tra code chạy thông.
 SMOKE = dict(dataset="sample", data_dir="data_sample/processed", run_name="smoke_test",
              run=["A", "B", "C", "D", "E", "F", "G", "H", "K", "L", "T"], seeds=[1], epochs=1, n_boot=10,
-             min_per_allele_test=5, loao_min_pos=5, max_train_rows=3000, var_train="r5", sklearn_rows=3000,
+             min_per_allele_test=5, loao_min_pos=5, max_train_rows=3000, var_train=["r2N1", "r2N2", "r2N3"], r_by_type=True, sklearn_rows=3000,
              cache_rows=None, cache_negs=["N1", "N2", "N3"], allow_cpu=True, batch=256,
              archs=["cnn", "mcnn", "convnext", "convnextv2", "bilstm", "gat", "gatv2", "hgat", "hgatv2"], main="gatv2",
              anchor_reps=1, anchor_max_pos=20, tune_grid={"layers": [1], "dmodel": [32], "heads": [8], "lr": [0.001]})
@@ -33,9 +33,9 @@ SMOKE = dict(dataset="sample", data_dir="data_sample/processed", run_name="smoke
 
 # smoke test độ dài biến thiên (8-11-mer, allele-free, có flank): data giả data_sample/raw/sample_af (make_sample_af.py)
 SMOKE_VAR = dict(dataset="sample_af", data_dir="data_sample/processed", run_name="smoke_test_var",
-                 run=["C", "F", "R", "T"], seeds=[1], epochs=1, n_boot=10, min_per_allele_test=5, max_train_rows=3000, var_train="r5",
+                 run=["C", "F", "R", "T"], seeds=[1], epochs=1, n_boot=10, min_per_allele_test=5, max_train_rows=3000, var_train=["r2N1", "r2N2", "r2N3"], r_by_type=True,
                  cache_rows=None, allow_cpu=True, batch=256, lengths=[8, 9, 10, 11], main="gine", primary_split="test",
-                 train_neg="N2", tune_alleles=["free"], r_ratios=[1, 5], dmodel=32, heads=4, gat_layers=2,
+                 train_neg="N2", tune_alleles=["free"], r_ratios=[1, 2], dmodel=32, heads=4, gat_layers=2,
                  tune_grid={"layers": [1], "dmodel": [32], "lr": [0.001]})
 
 

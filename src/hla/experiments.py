@@ -83,9 +83,12 @@ def jobs_B(S) -> Iterator[Job]:
             yield Job("B", f"plm:{arch}!{m}#{tag}", sp, neg)
 
 
-def _var_name(S, nm):
-    """Mô hình độ dài biến thiên huấn luyện ở tỉ lệ cfg.var_train (vd '@r5' = 1:5 trộn ba loại decoy)."""
-    return nm + (f"@{S.cfg.var_train}" if S.cfg.var_train and "@" not in nm else "")
+def _var_names(S, nm):
+    """Các lần huấn luyện của một mô hình độ dài biến thiên: mỗi phần tử của cfg.var_train một lần
+    (vd '@r5N2' = 1:5 chỉ N2, '@r5' = 1:5 trộn ba loại; "" = loại decoy mặc định train_neg)."""
+    if "@" in nm:
+        return [nm]
+    return [nm + (f"@{t}" if t else "") for t in S.cfg.var_train]
 
 
 def jobs_C(S, dry=False) -> Iterator[Job]:
@@ -93,9 +96,10 @@ def jobs_C(S, dry=False) -> Iterator[Job]:
     if S.cfg.var_input:                                    # độ dài biến thiên: danh sách mô hình tường minh, chỉ allele-free
         splits = [sp] + (["ext_novel"] if sp == "test" else [])
         for nm in S.cfg.var_models:
-            for split in splits:
-                for tneg in S.cfg.r_tests:                 # N1, N2, N3 báo riêng
-                    yield Job("C", _var_name(S, nm), split, tneg)
+            for trained in _var_names(S, nm):              # huấn luyện riêng từng loại decoy
+                for split in splits:
+                    for tneg in S.cfg.r_tests:             # rồi kiểm tra cả ba loại: ma trận (huấn luyện x kiểm tra) như D
+                        yield Job("C", trained, split, tneg)
         return
     for arch in S.cfg.archs:
         for m in FR:
@@ -140,7 +144,7 @@ def jobs_E(S) -> Iterator[Job]:
 def jobs_F(S) -> Iterator[Job]:
     M, neg = S.cfg.main, S.cfg.train_neg
     if S.cfg.var_input:                                    # mạng độ dài biến thiên: không có LR, không có allele
-        names = [_var_name(S, n) for n in dict.fromkeys([_main_name(S, "free")] + list(S.cfg.var_models))]
+        names = [t for n in dict.fromkeys([_main_name(S, "free")] + list(S.cfg.var_models)) for t in _var_names(S, n)]
     else:
         names = ["lr:onehot!reliant"] + ([f"{M}!reliant"] if S.cfg.main_input == "plm" else []) \
             + [_main_name(S, "free"), _main_name(S, "reliant")]
@@ -184,7 +188,7 @@ def jobs_T(S, dry=False) -> Iterator[Job]:
         S.log(f"   T: bỏ cấu hình dmodel không chia hết cho heads: {skipped}")
     for amode in S.cfg.tune_alleles:                       # reliant và free: allele có đổi siêu tham số tốt nhất không?
         base = _main_name(S, amode)
-        tail = f"@{S.cfg.var_train}" if S.cfg.var_input and S.cfg.var_train else ""
+        tail = f"@{S.cfg.var_train[0]}" if S.cfg.var_input and S.cfg.var_train and S.cfg.var_train[0] else ""   # T: chỉ phần tử đầu của var_train
         for _, suffix in cfgs:
             yield Job("T", base + suffix + tail, sp, neg)
 
@@ -193,10 +197,12 @@ def jobs_R(S) -> Iterator[Job]:
     """R: huấn luyện main (allele-free) ở các tỉ lệ âm 1:k (r_ratios) rồi đánh giá trên CÙNG tập test (tỉ lệ kiểm tra cố định)."""
     base = _main_name(S, "free")
     sps = [S.cfg.primary_split] + [x for x in ("test_post", "ext_test") if S.cfg.primary_split == "test"]
+    trains = ["N1", "N2", "N3"] if S.cfg.r_by_type else [""]
     for r in S.cfg.r_ratios:
-        for sp in sps:
-            for tneg in S.cfg.r_tests:
-                yield Job("R", f"{base}@r{r}", sp, tneg)
+        for t in trains:
+            for sp in sps:
+                for tneg in S.cfg.r_tests:
+                    yield Job("R", f"{base}@r{r}{t}", sp, tneg)
 
 
 def jobs_K(S) -> Iterator[Job]:

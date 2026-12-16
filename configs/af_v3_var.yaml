@@ -1,6 +1,7 @@
 # Dataset v3 allele-free, 8-11-mer, mạng đồ thị độ dài biến thiên (giai đoạn 1: one-hot, chưa có ESM-C).
 # Dùng: python scripts/train.py --config configs/af_v3_var.yaml --data_dir /content/data --run_name af_var_c1
-# GPU: T4 đủ cho thử nghiệm; mỗi mô hình khoảng vài chục phút (chưa đo). Xem docs/journal_plan.md.
+# GPU: T4 đủ cho thử nghiệm; 5 mô hình x 3 loại decoy = 15 lần huấn luyện, mỗi lần khoảng vài chục phút (chưa đo).
+# Muốn rẻ hơn: --set var_models='["gine!free","vgat!free"]' hoặc var_train='["r5N2"]'. Xem docs/journal_plan.md.
 dataset: hla_af_v3
 data_dir: data/processed
 primary_split: test          # báo thêm ext_novel; N1, N2, N3 báo riêng (r_tests)
@@ -9,7 +10,9 @@ run: [C]
 seeds: [1]
 main: gine
 main_input: onehot
-var_train: r5                # huấn luyện 1:5 trộn N1+N2+N3 (tất cả dương train)
+var_train: [r5N1, r5N2, r5N3]   # mỗi mô hình huấn luyện RIÊNG trên từng loại decoy, 1:5 mỗi loại (tất cả dương train); mỗi phần tử là một lần huấn luyện
+r_by_type: true
+r_ratios: [1, 5]             # train v3 chỉ có 5 âm mỗi dương mỗi loại: không có 1:10, 1:20 theo từng loại nếu không dựng lại
 var_models: ["gine!free", "gine!free~flank=1", "gine!free~edge=0", "vgat!free", "vgat!free~flank=1"]
 r_tests: [N1, N2, N3]
 epochs: 8
