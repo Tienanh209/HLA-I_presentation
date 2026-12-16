@@ -152,3 +152,26 @@ Quyết định (sau thảo luận): ESM-C đóng băng, nhúng cả chuỗi pro
 Giai đoạn 1 (đã code, mới chỉ chạy smoke test trên data giả): `gine` (GINE, cạnh có đặc trưng) và `vgat` (GATv2 cùng đồ thị, không đặc trưng cạnh), mỗi cái có `~flank=1`; thêm `gine~edge=0`. Năm mô hình trong `configs/af_v3_var.yaml`, huấn luyện 1:5 trộn N1+N2+N3, kiểm tra trên `test` và `ext_novel`, N1/N2/N3 riêng.
 Câu hỏi cần trả lời bằng kết quả: (1) GINE hơn GATv2 không (và phần hơn đến từ cạnh hay từ cộng tổng: so `gine` với `gine~edge=0` và `vgat`); (2) flank có giúp không; (3) 8-11-mer có làm giảm điểm 9-mer không (so với gatv2 cũ trên 9-mer v3).
 Chưa làm: ESM-C. Vấn đề mở của giai đoạn 2: decoy N3 (xáo trộn) không có vị trí tự nhiên trong protein, nên nhánh PLM có thể chỉ huấn luyện và báo N1, N2.
+
+## 6.13 Kết quả đầu tiên của giai đoạn 2 (16/12/2026, 1 seed, T4; `results/af_var_ctx_c1/`)
+
+Thiết lập: dataset v3, 8-11-mer, ESM C 600M đóng băng nhúng cả chuỗi protein (20.358 protein, 11,4 triệu residue), PCA cố định 128 chiều (giữ 75,3% phương sai), cắt cửa sổ, hợp nhất bằng cổng với embedding học được. N3 bị bỏ (không có vị trí trong protein), nên mọi mô hình trong lần chạy này, kể cả không ctx, dùng cùng hàng dương, N1, N2. Huấn luyện 1:5 mỗi loại (N1: 4,70 âm mỗi dương thực tế; N2: 4,45 vì thiếu), 8 epoch, tất cả dương train. Kiểm tra trên `test` và `ext_novel`. Khoảng tin cậy trong `metrics.csv` là bootstrap theo peptide, KHÔNG phản ánh biến thiên giữa seed (chưa đo): coi chênh lệch dưới khoảng 0,02 AUPRC là chưa kết luận được.
+
+AUPRC (chance 0,050 / 0,071 / 0,052 / 0,053). Cột là tập kiểm tra; hàng là mô hình; huấn luyện N1 | huấn luyện N2:
+
+| Mô hình | test N1 | test N2 | ext_novel N1 | ext_novel N2 |
+|---|---|---|---|---|
+| gine (one-hot) | 0,405 \| 0,401 | 0,537 \| 0,530 | 0,232 \| 0,220 | 0,274 \| 0,262 |
+| gine ~flank=1 | 0,380 \| 0,382 | 0,512 \| 0,519 | 0,232 \| 0,233 | 0,271 \| 0,275 |
+| gine #ctx | 0,446 \| 0,426 | 0,499 \| 0,545 | 0,292 \| 0,254 | 0,241 \| 0,278 |
+| gine #ctx ~flank=1 | 0,440 \| 0,414 | 0,504 \| 0,533 | 0,285 \| 0,259 | 0,243 \| 0,277 |
+| vgat #ctx (GATv2, không đặc trưng cạnh) | 0,506 \| 0,464 | 0,569 \| 0,586 | 0,315 \| 0,282 | 0,267 \| 0,310 |
+
+Đọc kết quả (thận trọng, 1 seed):
+- ESM C theo chuỗi protein có ích khi huấn luyện và kiểm tra cùng loại decoy (gine: test N1 0,405 sang 0,446; ext_novel N1 0,232 sang 0,292; test N2 train N2 0,530 sang 0,545). Khi huấn luyện N1 mà kiểm tra N2 thì ctx làm giảm (0,537 sang 0,499): mô hình có ctx hợp với loại decoy đã học nhiều hơn.
+- Flank qua nút nối bằng cạnh không giúp (cả có và không ctx): không có lý do giữ trong mô hình chính nếu chưa có thiết kế khác.
+- GINE không hơn GATv2: trên cùng #ctx, vgat hơn gine khoảng 0,04 đến 0,06 AUPRC ở `test`. Chưa có vgat one-hot để tách riêng "đồ thị" khỏi "ctx". Đề xuất ban đầu (GINE) chưa được kết quả ủng hộ; đặc trưng cạnh (so với `gine~edge=0`) chưa được chạy trong lần này.
+- Dịch chuyển phân phối: `ext_novel` thấp hơn `test` rõ rệt (AUROC 0,81-0,86 so với 0,90-0,92). rec@P0,9 gần 0 ở mọi mô hình (tối đa 0,07).
+- Chưa so với TransHLA, MHCrank hay công cụ có allele (thí nghiệm K); chưa chạy `gine~edge=0`, vgat không ctx, và nhánh có N3 (stage 1, `configs/af_v3_var.yaml`).
+
+Lưu ý quy trình: N2 của train v3 chỉ có 4,45 âm mỗi dương (N1: 4,70), nên `train_ratio` lấy hết pool khi thiếu tới 20% và ghi cảnh báo. Embedding `ctx_emb.npy` (2,9 GB), `pca.npz` nằm trên Drive trong `data/processed/hla_af_v3/ctx/`; nhúng lại mất khoảng 25 phút trên T4.
