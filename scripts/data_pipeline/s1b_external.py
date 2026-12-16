@@ -29,13 +29,15 @@ import pandas as pd
 from config import AA, dirs, make_cfg, mark_done
 from s1_collect import norm_allele
 
-_ALLELE_FIX = re.compile(r"^(?:HLA-)?([A-G])\*?(\d{2,3}):(\d{2,3})")
+_ALLELE_COLON = re.compile(r"^(?:HLA-)?([A-G])\*?(\d{2,3}):(\d{2,3})")
+_ALLELE_COMPACT = re.compile(r"^(?:HLA-)?([A-G])\*?(\d{2})(\d{2})$")        # A0101 (Sarkizova 2020)
 
 
 def clean_allele(a: str) -> str:
-    """HLA-A02:01 / A*02:01 / HLA-A*02:01 -> HLA-A*02:01 (không đổi nếu không nhận ra)."""
-    m = _ALLELE_FIX.match(str(a).strip())
-    return f"HLA-{m.group(1)}*{m.group(2)}:{m.group(3)}" if m else str(a).strip()
+    """HLA-A02:01 / A*02:01 / HLA-A*02:01 / A0201 -> HLA-A*02:01 (không đổi nếu không nhận ra)."""
+    a = str(a).strip()
+    m = _ALLELE_COLON.match(a) or _ALLELE_COMPACT.match(a)
+    return f"HLA-{m.group(1)}*{m.group(2)}:{m.group(3)}" if m else a
 
 
 def read_source(path: str, src: dict, keep_lengths) -> pd.DataFrame:
