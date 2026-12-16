@@ -78,6 +78,19 @@ CFG = dict(
     # Cột `allele` được chuẩn hoá về HLA-A*02:01. Nguồn ext_test: chỉ giữ cặp (peptide, allele) CHƯA có trong IEDB.
     EXTERNAL=[],
 
+    # ------------------------- v3: ALLELE-FREE (s3_select_af, s4_build_af) -------------------- #
+    # Bài toán: peptide có được HLA-I người trình diện không (không biết allele). Dùng thêm các bản ghi 'HLA class I' chưa gán allele.
+    # Chạy với VERSION="_v3". Không cần s1b, s2 (đọc thẳng datasets/interim của v1).
+    AF_MAX_POS_TIER=1,           # 1 = khối phổ trên tế bào (như v1); 2 = thêm các khối phổ khác (khoảng +45 nghìn peptide)
+    AF_N_TRAIN_PROTEINS=3000,    # v1/v2: 600/200/200 và 2000/400/600. Pool allele-free: khoảng 12 nghìn protein có >= 10 ligand
+    AF_N_VAL_PROTEINS=400,
+    AF_N_TEST_PROTEINS=800,
+    NEG_RATIO_TRAIN=5,           # decoy mỗi loại trên mỗi dương ở tập train (huấn luyện chỉ dùng tối đa max_train_rows hàng nên 5 là đủ)
+    NEG_RATIO_EVAL=20,           # ở val và test: 20 mỗi loại, khớp BigMHC (khoảng 1:20); ngưỡng chọn trên val cùng tỉ lệ với test
+    # Nguồn ngoài chỉ để kiểm tra (ext_test), chỉ cần cột peptide, đường dẫn tính từ datasets/raw/:
+    #   dict(name="pxd073207", path="external/pxd073207_mono.csv", peptide="peptide", date="2026-01-19")
+    AF_EXTERNAL=[],
+
     # ------------------------- s4: dựng dataset --------------------- #
     NESTED_FILTER=True,      # v2: decoy không được là đoạn con / đoạn mẹ của ligand đã biết (cắt cụt ligand thường cũng là ligand)
     NEG_RATIO=20,            # số decoy mỗi loại trên mỗi peptide dương: 20 như v1, và khớp BigMHC (test: 45.409 ligand / 900.592 âm, khoảng 1:20).

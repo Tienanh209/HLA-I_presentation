@@ -33,3 +33,17 @@ Khác v1:
 - `ext_test` (nguồn vai trò `ext_test`): chỉ cặp (peptide, allele) chưa có trong IEDB, chỉ nằm trên protein thuộc tập test hoặc ngoài pool, peptide chưa xuất hiện ở dev. Không dùng để chọn panel, pool hay mô hình.
 - Cột mới `length`. Dựng lại v1: `make_cfg(**V1_OVERRIDES)`.
 - Chưa kiểm trên dữ liệu thật: chỉ chạy thử bằng dữ liệu tổng hợp (0 lỗi kiểm tra). Số allele, kích thước tập, độ lớn dataset chỉ biết sau khi chạy trên Colab.
+
+## Bản v3, ALLELE-FREE (peptide có được HLA-I người trình diện không)
+
+Bài toán: mô hình chỉ nhận peptide, không nhận allele. Nhãn dương là peptide được rửa ra từ HLA-I người, kể cả bản ghi "HLA class I"
+chưa gán allele (v2 bỏ các bản ghi này; chúng là hơn một nửa số peptide dương). Chạy `run_v2.py --steps s3af s4af --set VERSION=_v3`;
+đọc thẳng `datasets/interim` của v1 (không cần s1b, s2), ra `datasets/final_v3/dataset.csv.gz`.
+
+| Bước | File | Việc |
+|---|---|---|
+| s3af | `s3_select_af.py` | gộp thành MỘT dòng cho mỗi peptide; gắn protein, group, flank 5 acid amin hai đầu; chia train/val/test theo cụm protein; test chia `conv_test` / `temporal` theo ngày |
+| s4af | `s4_build_af.py` | decoy cùng độ dài, CÓ flank lấy từ cửa sổ proteome của chính nó (không thì mô hình phân biệt bằng việc có flank); `NEG_RATIO_TRAIN` cho train, `NEG_RATIO_EVAL` cho val và test; `ext_test` từ `AF_EXTERNAL` (chỉ cần cột peptide) |
+
+Cột `allele` = "ANY". Không có panel allele, allele holdout, LOAO. `ext_test`: peptide không có trong IEDB người, nằm trên protein thuộc test hoặc ngoài pool, chưa xuất hiện ở dev.
+Mới chỉ chạy thử bằng dữ liệu tổng hợp (0 lỗi kiểm tra); chạy thật trên Colab, xem data.ipynb hoặc `colab` CLI.

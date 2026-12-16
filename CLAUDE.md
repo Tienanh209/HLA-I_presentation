@@ -17,6 +17,8 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
    `scripts/stage_raw_data.py` (data.ipynb) copy `dataset.csv.gz`, `hla_prot.fasta`, `panel_allele_table.csv` vào `data/raw/hla9mer_s2/`. Không có `download_data.sh`.
    **Dataset v2** (đã dựng 16/12/2026 trên Colab, chưa dùng nguồn ngoài nên chưa có `ext_test`): 8-11-mer, 82 allele, 104.924 dương, 6.329.268 hàng (NEG_RATIO=20, 2000/400/600 protein), 0 lỗi kiểm tra; dựng bằng `scripts/data_pipeline/run_v2.py` (data.ipynb mục 1c),
    ra `datasets/final_v2` (v1 không bị đổi), staging thành `data/raw/hla811_v2`. Mô hình hiện tại chỉ nhận 9-mer (`Config.lengths=[9]` lọc từ v2; giá trị khác bị chặn ở `validate`).
+   **Hướng hiện tại: ALLELE-FREE** (chốt 16/12/2026): mô hình chỉ nhận peptide, dự đoán "có được HLA-I người trình diện không". Dataset v3 (`scripts/data_pipeline/s3_select_af.py`, `s4_build_af.py`,
+   `VERSION=_v3`, cột `allele`="ANY") gộp cả bản ghi "HLA class I" chưa gán allele; flank 5 aa có cho cả dương và decoy. Mô hình: chỉ chế độ `!free`; thí nghiệm E, L, allele_holdout không còn ý nghĩa.
    Thí nghiệm K (`scripts/baselines.py`, `src/hla/baselines.py`): so main với công cụ đã công bố trên cùng hàng test. Kế hoạch tổng: `docs/journal_plan.md`.
 2. `scripts/prepare_data.py --datasets hla9mer_s2`: raw → `data/processed/hla9mer_s2/` (`dataset.parquet`, fasta, panel, `splits/default.json`).
    Thống kê → `results/data_inventory/<ds>_stats.json`.

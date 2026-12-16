@@ -17,7 +17,8 @@ import json
 
 from config import make_cfg
 
-STEPS = {"s1b": "s1b_external", "s2": "s2_proteins", "s3": "s3_select", "s3d": "s3d_panel_table", "s4": "s4_build"}
+STEPS = {"s1b": "s1b_external", "s2": "s2_proteins", "s3": "s3_select", "s3d": "s3d_panel_table", "s4": "s4_build",
+         "s3af": "s3_select_af", "s4af": "s4_build_af"}      # s3af, s4af: v3 allele-free, chạy với --set VERSION=_v3
 
 
 def main():

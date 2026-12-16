@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.utils import project_path  # noqa: E402
 
 REQUIRED = ["peptide", "allele", "label", "neg_type", "split", "fold"]
-OPTIONAL = ["protein", "protein_split", "group_id", "parent", "pmids", "n_studies", "first_date", "tier_pos_min"]
+OPTIONAL = ["protein", "protein_split", "group_id", "parent", "pmids", "n_studies", "first_date", "tier_pos_min",
+            "n_flank", "c_flank", "resolved"]      # n_flank, c_flank, resolved: chỉ có ở dataset v3 allele-free
 
 
 def parse_args():
@@ -36,13 +37,18 @@ def parse_args():
     return p.parse_args()
 
 
+def _allele_free(f) -> bool:
+    """Dataset v3: cột allele toàn 'ANY' (đọc vài nghìn dòng đầu là đủ để nhận ra)."""
+    return set(pd.read_csv(f, usecols=["allele"], nrows=5000).allele.unique()) == {"ANY"}
+
+
 def prepare_one(ds: str, raw_dir: Path, out_dir: Path, inventory_dir: Path) -> dict:
     src, out = raw_dir / ds, out_dir / ds
     f = next((src / n for n in ("dataset.csv.gz", "dataset.csv") if (src / n).exists()), None)
     if f is None:
         raise SystemExit(f"Không thấy {src}/dataset.csv.gz. Đặt đầu ra của pipeline thu thập vào đó "
                          f"(xem scripts/data_pipeline/README.md).")
-    if not (src / "hla_prot.fasta").exists():
+    if not (src / "hla_prot.fasta").exists() and not _allele_free(f):
         raise SystemExit(f"Không thấy {src}/hla_prot.fasta (IPD-IMGT/HLA: https://github.com/ANHIG/IMGTHLA, hla_prot.fasta).")
     out.mkdir(parents=True, exist_ok=True)
     (out / "splits").mkdir(exist_ok=True)
@@ -60,7 +66,8 @@ def prepare_one(ds: str, raw_dir: Path, out_dir: Path, inventory_dir: Path) -> d
         if c in df:
             df[c] = df[c].astype("string")
     df.to_parquet(out / "dataset.parquet", index=False)
-    shutil.copy(src / "hla_prot.fasta", out / "hla_prot.fasta")
+    if (src / "hla_prot.fasta").exists():
+        shutil.copy(src / "hla_prot.fasta", out / "hla_prot.fasta")
     if (src / "panel_allele_table.csv").exists():
         shutil.copy(src / "panel_allele_table.csv", out / "panel_allele_table.csv")
 

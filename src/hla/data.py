@@ -128,8 +128,13 @@ class Data:
 
     def _pseudosequences(self):
         cfg, log = self.cfg, self.log
+        if set(self.df.allele.unique()) == {"ANY"}:                     # dataset v3 allele-free: không có allele, pseudosequence giả
+            self.alleles, self.pseudo, self.aidx = ["ANY"], {"ANY": "A" * 34}, {"ANY": 0}
+            self.ps_arr = encode(["A" * 34], 34)
+            log("dataset allele-free: bỏ pseudosequence (chỉ dùng chế độ !free; E, L, allele_holdout không có nghĩa)")
+            return
         fa = os.path.join(cfg.ds_dir, "hla_prot.fasta")
-        if not os.path.exists(fa):
+        if set(self.df.allele.unique()) != {"ANY"} and not os.path.exists(fa):
             raise SystemExit(f"Không thấy {fa}. Đặt hla_prot.fasta (IPD-IMGT/HLA) vào data/raw/{cfg.dataset}/ rồi chạy "
                              f"lại prepare_data.py; script sẽ copy sang data/processed/{cfg.dataset}/.")
         seqs, name = {}, None
