@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields
 from ..utils import project_path
 
 BIG_PLMS = ("150M", "650M", "esmc300m", "esmc600m", "protbert", "prott5")     # cần GPU
-ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "K", "L", "T"]
+ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "K", "L", "R", "T"]
 
 
 @dataclass
@@ -23,8 +23,13 @@ class Config:
     run: list = field(default_factory=lambda: ["A", "B", "C", "E", "L"])
     seeds: list = field(default_factory=lambda: [1, 2, 3])
 
-    lengths: list = field(default_factory=lambda: [9])   # độ dài peptide dùng; dataset v2 có 8-11, nhưng mô hình hiện tại cố định 9
-                                                         # (nets/plm/features giả định 9 vị trí). Mô hình độ dài biến thiên: giai đoạn sau.
+    lengths: list = field(default_factory=lambda: [9])   # độ dài peptide dùng (tập con của 8-11). Mạng cũ (cnn, gat...) chỉ nhận [9];
+                                                         # lengths khác [9] tự bật var_input và chỉ chạy được mạng độ dài biến thiên gine / vgat
+    var_input: bool = False              # đầu vào độ dài biến thiên (data.encode_var, 22 cột, có flank). Tự bật khi lengths != [9];
+                                         # đặt true với lengths=[9] để so gine / vgat với mạng cũ trên cùng 9-mer
+    var_models: list = field(default_factory=lambda: [
+        "gine!free", "gine!free~flank=1", "gine!free~edge=0", "vgat!free", "vgat!free~flank=1"])   # C ở chế độ var_input
+    var_train: str = "r5"                # var_input: huấn luyện ở tỉ lệ 1:5 trộn N1+N2+N3 ("r5"); "" = chỉ train_neg (xem models.Session.model)
 
     # ---- huấn luyện ----
     train_neg: str = "N2"
@@ -78,6 +83,10 @@ class Config:
     loao_min_pos: int | None = None      # None = min_per_allele_test
     panel_table: str | None = None       # panel_allele_table.csv; None = <data_dir>/<dataset>/panel_allele_table.csv
 
+    # ---- R: ảnh hưởng của tỉ lệ âm khi HUẤN LUYỆN (dataset v3 allele-free) ----
+    r_ratios: list = field(default_factory=lambda: [1, 5, 10, 20])   # 1:k = k âm cho mỗi dương, trộn N1+N2+N3
+    r_tests: list = field(default_factory=lambda: ["N1", "N2", "N3"])  # loại decoy ở tập kiểm tra (tỉ lệ kiểm tra cố định, khoảng 1:20 mỗi loại)
+
     # ---- K: so với công cụ đã công bố (src/hla/baselines.py) ----
     k_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout"])   # tập test dùng cho K
 
@@ -125,10 +134,19 @@ class Config:
         bad = [e for e in self.run if e not in ALL_EXPERIMENTS]
         assert not bad, f"thí nghiệm lạ {bad}; hợp lệ: {ALL_EXPERIMENTS}"
         assert self.train_neg in ("N1", "N2", "N3"), f"train_neg lạ: {self.train_neg}"
-        assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2"), f"main lạ: {self.main}"
+        assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat"), f"main lạ: {self.main}"
         assert self.main_input in ("onehot", "plm"), f"main_input lạ: {self.main_input}"
-        assert list(self.lengths) == [9], (f"lengths={self.lengths}: nets/plm/features hiện giả định đúng 9 vị trí, nên chỉ chạy được "
-                                            f"[9]. Dataset v2 (8-11) cần mô hình độ dài biến thiên (giai đoạn GINE).")
+        assert self.lengths and set(self.lengths) <= {8, 9, 10, 11}, f"lengths={self.lengths}: chỉ nhận tập con của 8..11"
+        if list(self.lengths) != [9]:
+            self.var_input = True
+        if self.var_input:
+            ok = ("C", "F", "R", "T")
+            bad = [e for e in self.run if e not in ok]
+            assert not bad, (f"đầu vào độ dài biến thiên (lengths={self.lengths}, var_input) chỉ chạy được {ok}; không chạy {bad} "
+                             f"(A, B cần PLM theo 9 vị trí; D, E, G, H, K, L cần mạng cũ hoặc allele)")
+            assert self.main in ("gine", "vgat"), f"var_input: main phải là gine hoặc vgat (đang {self.main})"
+            assert self.main_input == "onehot", "var_input: chưa có PLM cho độ dài biến thiên, đặt main_input=onehot"
+            assert not ("T" in self.run and "reliant" in self.tune_alleles), "var_input: T chỉ có !free, đặt tune_alleles=['free']"
         assert self.dmodel % self.heads == 0, "dmodel phải chia hết cho heads"
         from .models import HP_KEYS
         bad = [k for k in self.tune_grid if k not in HP_KEYS]

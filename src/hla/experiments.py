@@ -83,8 +83,20 @@ def jobs_B(S) -> Iterator[Job]:
             yield Job("B", f"plm:{arch}!{m}#{tag}", sp, neg)
 
 
+def _var_name(S, nm):
+    """Mô hình độ dài biến thiên huấn luyện ở tỉ lệ cfg.var_train (vd '@r5' = 1:5 trộn ba loại decoy)."""
+    return nm + (f"@{S.cfg.var_train}" if S.cfg.var_train and "@" not in nm else "")
+
+
 def jobs_C(S, dry=False) -> Iterator[Job]:
     sp, neg = _primary(S)
+    if S.cfg.var_input:                                    # độ dài biến thiên: danh sách mô hình tường minh, chỉ allele-free
+        splits = [sp] + (["ext_novel"] if sp == "test" else [])
+        for nm in S.cfg.var_models:
+            for split in splits:
+                for tneg in S.cfg.r_tests:                 # N1, N2, N3 báo riêng
+                    yield Job("C", _var_name(S, nm), split, tneg)
+        return
     for arch in S.cfg.archs:
         for m in FR:
             if arch.startswith("hgat") and m == "free":
@@ -127,8 +139,11 @@ def jobs_E(S) -> Iterator[Job]:
 
 def jobs_F(S) -> Iterator[Job]:
     M, neg = S.cfg.main, S.cfg.train_neg
-    names = ["lr:onehot!reliant"] + ([f"{M}!reliant"] if S.cfg.main_input == "plm" else []) \
-        + [_main_name(S, "free"), _main_name(S, "reliant")]
+    if S.cfg.var_input:                                    # mạng độ dài biến thiên: không có LR, không có allele
+        names = [_var_name(S, n) for n in dict.fromkeys([_main_name(S, "free")] + list(S.cfg.var_models))]
+    else:
+        names = ["lr:onehot!reliant"] + ([f"{M}!reliant"] if S.cfg.main_input == "plm" else []) \
+            + [_main_name(S, "free"), _main_name(S, "reliant")]
     old, new = (("test_pre", "test_post") if S.cfg.primary_split == "test" else ("conv_test", "temporal"))
     for nm in names:
         yield Job("F", nm, new, neg, True)
@@ -169,8 +184,19 @@ def jobs_T(S, dry=False) -> Iterator[Job]:
         S.log(f"   T: bỏ cấu hình dmodel không chia hết cho heads: {skipped}")
     for amode in S.cfg.tune_alleles:                       # reliant và free: allele có đổi siêu tham số tốt nhất không?
         base = _main_name(S, amode)
+        tail = f"@{S.cfg.var_train}" if S.cfg.var_input and S.cfg.var_train else ""
         for _, suffix in cfgs:
-            yield Job("T", base + suffix, sp, neg)
+            yield Job("T", base + suffix + tail, sp, neg)
+
+
+def jobs_R(S) -> Iterator[Job]:
+    """R: huấn luyện main (allele-free) ở các tỉ lệ âm 1:k (r_ratios) rồi đánh giá trên CÙNG tập test (tỉ lệ kiểm tra cố định)."""
+    base = _main_name(S, "free")
+    sps = [S.cfg.primary_split] + [x for x in ("test_post", "ext_test") if S.cfg.primary_split == "test"]
+    for r in S.cfg.r_ratios:
+        for sp in sps:
+            for tneg in S.cfg.r_tests:
+                yield Job("R", f"{base}@r{r}", sp, tneg)
 
 
 def jobs_K(S) -> Iterator[Job]:
@@ -180,7 +206,7 @@ def jobs_K(S) -> Iterator[Job]:
         yield Job("K", _main_name(S, "reliant"), split, S.cfg.train_neg, True)
 
 
-JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "K": jobs_K, "T": jobs_T}
+JOBS = {"A": jobs_A, "B": jobs_B, "C": jobs_C, "D": jobs_D, "E": jobs_E, "F": jobs_F, "H": jobs_H, "K": jobs_K, "R": jobs_R, "T": jobs_T}
 TITLES = {
     "A": "A: ablation 2x2, đầu vào (aac | PLM chính) x classifier (LR | main); free và reliant",
     "B": "B: encoder peptide nào tốt nhất (cùng classifier, cùng số hàng; free và reliant)",
@@ -191,6 +217,7 @@ TITLES = {
     "G": "G: tái khám phá anchor (đột biến từng vị trí), main",
     "H": "H: rò rỉ theo nghiên cứu",
     "K": "K: main so với công cụ đã công bố trên cùng hàng test",
+    "R": "R: tỉ lệ âm khi huấn luyện (1:k, trộn N1+N2+N3), cùng tập test",
     "L": "L: leave-one-allele-out (main: free / id / reliant)",
     "T": "T: siêu tham số của main (từng tham số một; chọn theo AUPRC validation)",
 }

@@ -32,7 +32,8 @@ import torch.nn.functional as F
 
 from .data import L
 
-NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2")
+NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat")
+# gine, vgat: mạng độ dài biến thiên (src/hla/gine.py), không nằm trong PeptideNet
 GRAPH_V2 = {"gatv2": "gat", "hgatv2": "hgat"}    # kind GATv2 -> kind nền (chú ý convnextv2 KHÔNG thuộc nhóm này)
 ALLELE_MODES = ("none", "id", "pseudo")
 
@@ -68,7 +69,8 @@ class GATLayer(nn.Module):
             es = (z * self.a_src).sum(-1).permute(0, 2, 1)    # (B,h,N) nút nguồn j
             ed = (z * self.a_dst).sum(-1).permute(0, 2, 1)    # (B,h,N) nút đích i
             e = F.leaky_relu(ed.unsqueeze(-1) + es.unsqueeze(-2), 0.2)
-        e = e.masked_fill(~mask.view(1, 1, N, N), float("-inf"))
+        m = mask.view(1, 1, N, N) if mask.dim() == 2 else mask.unsqueeze(1)      # (N,N) chung, hoặc (B,N,N) theo mẫu
+        e = e.masked_fill(~m, float("-inf"))
         al = torch.softmax(e, -1)
         if self.keep:
             self.attn = al.detach()
@@ -119,8 +121,8 @@ class PeptideNet(nn.Module):
                  layers=3, window=2, contact=None, cnx_blocks=3, cnx_kernel=7,
                  gat_drop=0.1, ffn_mult=2, head_drop=0.2):
         super().__init__()
-        if kind not in NET_KINDS:
-            raise ValueError(f"kiến trúc lạ: {kind}")
+        if kind not in NET_KINDS or kind in ("gine", "vgat"):
+            raise ValueError(f"kiến trúc lạ cho PeptideNet: {kind}")
         if mode not in ALLELE_MODES:
             raise ValueError(f"mode allele lạ: {mode}")
         base = GRAPH_V2.get(kind, kind)                           # gat | hgat cho cả bản v2

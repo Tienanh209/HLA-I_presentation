@@ -25,15 +25,24 @@ from src.utils import git_commit_hash, project_path, setup_logger  # noqa: E402
 # smoke test: data giả, mọi thí nghiệm, CPU, PLM giả ('fake'), rất ít bước. Chỉ kiểm tra code chạy thông.
 SMOKE = dict(dataset="sample", data_dir="data_sample/processed", run_name="smoke_test",
              run=["A", "B", "C", "D", "E", "F", "G", "H", "K", "L", "T"], seeds=[1], epochs=1, n_boot=10,
-             min_per_allele_test=5, loao_min_pos=5, max_train_rows=3000, sklearn_rows=3000,
+             min_per_allele_test=5, loao_min_pos=5, max_train_rows=3000, var_train="r5", sklearn_rows=3000,
              cache_rows=None, cache_negs=["N1", "N2", "N3"], allow_cpu=True, batch=256,
              archs=["cnn", "mcnn", "convnext", "convnextv2", "bilstm", "gat", "gatv2", "hgat", "hgatv2"], main="gatv2",
              anchor_reps=1, anchor_max_pos=20, tune_grid={"layers": [1], "dmodel": [32], "heads": [8], "lr": [0.001]})
 
 
+# smoke test độ dài biến thiên (8-11-mer, allele-free, có flank): data giả data_sample/raw/sample_af (make_sample_af.py)
+SMOKE_VAR = dict(dataset="sample_af", data_dir="data_sample/processed", run_name="smoke_test_var",
+                 run=["C", "F", "R", "T"], seeds=[1], epochs=1, n_boot=10, min_per_allele_test=5, max_train_rows=3000, var_train="r5",
+                 cache_rows=None, allow_cpu=True, batch=256, lengths=[8, 9, 10, 11], main="gine", primary_split="test",
+                 train_neg="N2", tune_alleles=["free"], r_ratios=[1, 5], dmodel=32, heads=4, gat_layers=2,
+                 tune_grid={"layers": [1], "dmodel": [32], "lr": [0.001]})
+
+
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--smoke_test", action="store_true", help="chạy nhanh trên data_sample/ (CPU, PLM giả)")
+    p.add_argument("--smoke_test_var", action="store_true", help="chạy nhanh mạng độ dài biến thiên (gine, vgat) trên data_sample/sample_af")
     p.add_argument("--plan", action="store_true", help="chỉ in kế hoạch")
     p.add_argument("--config", default="configs/default.yaml")
     p.add_argument("--run_name")
@@ -49,10 +58,13 @@ def main():
     a = parse_args()
     over = {}
     cfg_path = project_path(a.config)
-    if cfg_path.exists() and not a.smoke_test:
+    smoke = a.smoke_test or a.smoke_test_var
+    if cfg_path.exists() and not smoke:
         over.update(yaml.safe_load(cfg_path.read_text()) or {})
     if a.smoke_test:
         over.update(SMOKE)
+    if a.smoke_test_var:
+        over.update(SMOKE_VAR)
     for k in ("run_name", "dataset", "data_dir", "run", "seeds"):
         if getattr(a, k) is not None:
             over[k] = getattr(a, k)
@@ -63,21 +75,22 @@ def main():
         except json.JSONDecodeError:
             over[k] = v
 
-    if a.smoke_test:
+    if smoke:
         # embedding giả ghi vào thư mục local (mặc định /content/emb_cache chỉ có trên Colab); chạy lại từ đầu mỗi lần
-        over["emb_dir"] = str(project_path("results/smoke_test/emb_cache"))
-        shutil.rmtree(project_path("results/smoke_test"), ignore_errors=True)
+        name = over["run_name"]
+        over["emb_dir"] = str(project_path(f"results/{name}/emb_cache"))
+        shutil.rmtree(project_path(f"results/{name}"), ignore_errors=True)
     cfg = Config.make(**over)
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     logger = setup_logger(out / "train.log")
     log = lambda *x: logger.info(" ".join(str(i) for i in x))   # noqa: E731
     log(f"commit {git_commit_hash()} | cmd: {' '.join(sys.argv)}")
-    if a.smoke_test and not (project_path(cfg.data_dir) / cfg.dataset / "dataset.parquet").exists():
+    if smoke and not (project_path(cfg.data_dir) / cfg.dataset / "dataset.parquet").exists():
         raise SystemExit("Chưa có data_sample/processed. Chạy: python data_sample/make_sample.py rồi lệnh prepare "
                          "trong data_sample/README.md.")
     S = run(cfg=cfg, plan=a.plan, log=log)
-    if a.smoke_test:
+    if smoke:
         if S.failures:
             raise SystemExit(f"SMOKE TEST THẤT BẠI: {len(S.failures)} việc bị bỏ vì lỗi (xem 'CẢNH BÁO' ở trên).")
         log("SMOKE TEST XONG (kết quả vô nghĩa về khoa học: data giả, embedding giả).")

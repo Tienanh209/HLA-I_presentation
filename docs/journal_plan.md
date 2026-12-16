@@ -145,3 +145,10 @@ Chi tiết ở `docs/related_work.md` mục 8. Tóm tắt: đánh giá ở 1:1 (
 - Phát hiện: 79 đến 100% peptide của các dự án 2025–2026 **đã có trong IEDB người** (IEDB đã nhập các bài này), nên lọc "chưa có trong IEDB" chỉ còn rất ít. Đổi cách: ext_test giữ cả peptide mới (`ext_novel`) và mẫu ngẫu nhiên peptide đã có (`ext_known`, trần 20.000, cờ `ext_known`).
 - Kết quả: ext_test 45.422 dương = 25.422 mới + 20.000 đã có, decoy khoảng 1:17 đến 1:20 (chance 0.048 đến 0.056). Báo cáo chính nên là `ext_novel`; `ext_known` chỉ phụ vì công cụ ngoài có thể đã thấy các peptide này. Nguồn của ext_novel gồm 7 dự án mới và PXD073207, PXD051538 (khoảng 9 phòng thí nghiệm); phần lớn là dòng tế bào, u hắc tố, mô và huyết tương.
 - Hạn chế: chất lượng định danh do tác giả quyết định (PEAKS, FragPipe; thường 1% FDR, không tự kiểm lại); mẫu có can thiệp (thuốc, xenograft) lẫn trong ext_test; chưa dùng 2 dự án nhiễu, các dự án `.msf`, `.mzid` nặng.
+
+## 6.12 Giai đoạn 1 mô hình đồ thị độ dài biến thiên (16/12/2026)
+
+Quyết định (sau thảo luận): ESM-C đóng băng, nhúng cả chuỗi protein rồi cắt cửa sổ (giai đoạn 2); flank có hai chế độ (không có / nút flank nối bằng cạnh); thử trên 8-11-mer trước.
+Giai đoạn 1 (đã code, mới chỉ chạy smoke test trên data giả): `gine` (GINE, cạnh có đặc trưng) và `vgat` (GATv2 cùng đồ thị, không đặc trưng cạnh), mỗi cái có `~flank=1`; thêm `gine~edge=0`. Năm mô hình trong `configs/af_v3_var.yaml`, huấn luyện 1:5 trộn N1+N2+N3, kiểm tra trên `test` và `ext_novel`, N1/N2/N3 riêng.
+Câu hỏi cần trả lời bằng kết quả: (1) GINE hơn GATv2 không (và phần hơn đến từ cạnh hay từ cộng tổng: so `gine` với `gine~edge=0` và `vgat`); (2) flank có giúp không; (3) 8-11-mer có làm giảm điểm 9-mer không (so với gatv2 cũ trên 9-mer v3).
+Chưa làm: ESM-C. Vấn đề mở của giai đoạn 2: decoy N3 (xáo trộn) không có vị trí tự nhiên trong protein, nên nhánh PLM có thể chỉ huấn luyện và báo N1, N2.

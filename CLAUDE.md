@@ -51,6 +51,9 @@ Dự đoán peptide có được trình diện bởi MHC lớp I (HLA-I) hay kh�
   E, L = free / id / reliant trên main (GATv2 có chế độ `!id`); F = tập temporal; G = anchor (đột biến, embed lại PLM); H = rò rỉ theo nghiên cứu;
   T = quét siêu tham số của main từng tham số một (`tune_grid`; chọn theo AUPRC validation, bảng `tables/tune_<main>.csv`).
   Siêu tham số riêng của một mô hình viết trong tên sau `~`: `plm:gatv2!reliant#esmc600m~layers=2,dmodel=128`.
+- **Mạng độ dài biến thiên 8-11 (giai đoạn 1, 16/12/2026)**: `src/hla/gine.py` (`gine` = GINE có đặc trưng cạnh, `vgat` = GATv2 trên cùng đồ thị, tuỳ chọn `~flank=1` thêm 5 aa flank mỗi đầu làm nút nối bằng cạnh, `~edge=0` bỏ đặc trưng cạnh),
+  đầu vào 22 cột (`data.encode_var`), chỉ `!free`, `lengths: [8,9,10,11]` tự bật `var_input` và chỉ chạy C, F, R, T (`configs/af_v3_var.yaml`, huấn luyện `@r5` = 1:5 trộn N1+N2+N3, báo N1, N2, N3 và `ext_novel` riêng).
+  Mạng cũ (cnn, gat...) không đổi và vẫn chỉ nhận 9-mer. Smoke test: `python scripts/train.py --smoke_test_var` (data giả `data_sample/make_sample_af.py`). Chưa có ESM-C cho nhánh này (giai đoạn 2: embedding theo chuỗi protein rồi cắt).
 - Kết quả: `results/<run>/{train.log, metrics.csv, summary.csv, gap_reliant_vs_free.csv, loao_*.csv, anchor_seed*.csv, attn_map_seed*.csv}`
 - `configs/*.yaml`, `data_sample/` (data giả, cùng cấu trúc data thật: `make_sample.py` → `raw/sample/`, `prepare_data.py` → `processed/sample/`; đã commit)
 - Mọi đường dẫn tương đối được tính từ thư mục project (`src.utils.project_path`).

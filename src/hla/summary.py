@@ -7,7 +7,7 @@ import pandas as pd
 
 TITLES = [("A", "A: ablation 2x2, đầu vào x classifier"), ("B", "B: encoder peptide nào tốt nhất"),
           ("C", "C: classifier nào"), ("E", "E: mã hoá allele (free / id / reliant)"), ("F", "F: dữ liệu công bố sau T"),
-          ("H", "H: rò rỉ theo nghiên cứu"), ("K", "K: so với công cụ đã công bố")]
+          ("H", "H: rò rỉ theo nghiên cứu"), ("K", "K: so với công cụ đã công bố"), ("R", "R: tỉ lệ âm khi huấn luyện")]
 
 
 def tune_table(S, R):

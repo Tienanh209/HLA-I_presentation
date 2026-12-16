@@ -16,3 +16,8 @@ n_studies, first_date, tier_pos_min`. `panel_allele_table.csv`: `allele, nn_alle
 Thay đổi định dạng data thật thì sửa `make_sample.py`, chạy lại 1–2.
 
 `data_sample/` nhỏ nên **được commit** (khác với `data/`).
+
+## sample_af (allele-free, 8-11-mer, có flank)
+
+`python data_sample/make_sample_af.py` rồi `python scripts/prepare_data.py --datasets sample_af --raw_dir data_sample/raw --out_dir data_sample/processed --inventory_dir results/data_inventory_sample`.
+6.100 hàng, 700 dương, cột như dataset v3 (`n_flank, c_flank, resolved, late, ext_known`), tách `dev`, `test`, `ext_test`. Dùng cho `python scripts/train.py --smoke_test_var`.

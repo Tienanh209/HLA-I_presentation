@@ -26,6 +26,37 @@ def encode(strs, n):
     return _LUT[np.frombuffer("".join(strs).encode(), dtype=np.uint8)].reshape(len(strs), n)
 
 
+# ---- đầu vào độ dài biến thiên (mạng gine / vgat, src/hla/gine.py) ----
+# Mỗi hàng là 22 số nguyên: [0:11] core (đệm bên phải), [11:16] flank N (5 aa ngay trước peptide, đệm bên trái),
+# [16:21] flank C (5 aa ngay sau peptide, đệm bên phải), [21] độ dài peptide. Mã 0..19 acid amin, 20 lạ (X...), 21 = đệm / thiếu.
+LMAX, NFL, PAD = 11, 5, 21
+VCOLS = LMAX + 2 * NFL + 1
+_LUTV = np.full(256, 20, dtype=np.int8)
+for _i, _a in enumerate(AAS):
+    _LUTV[ord(_a)] = _i
+_LUTV[0] = _LUTV[ord(" ")] = PAD
+
+
+def _mat(strs, width):
+    """Chuỗi (độ dài <= width, đã đệm khoảng trắng hoặc không) -> (n, width) mã theo _LUTV; ký tự thiếu = PAD."""
+    a = np.array(list(strs), dtype=f"S{width}")
+    return _LUTV[a.view(np.uint8).reshape(len(a), width)]
+
+
+def encode_var(peps, n_flank=None, c_flank=None):
+    """peptide (8-11 aa) và flank 5 aa mỗi đầu (có thể thiếu) -> (n, 22) int8 theo bố cục trên."""
+    peps = pd.Series(list(peps), dtype="object")
+    n = len(peps)
+    nf = pd.Series([""] * n) if n_flank is None else pd.Series(list(n_flank), dtype="object").fillna("").astype(str)
+    cf = pd.Series([""] * n) if c_flank is None else pd.Series(list(c_flank), dtype="object").fillna("").astype(str)
+    out = np.empty((n, VCOLS), dtype=np.int8)
+    out[:, :LMAX] = _mat(peps.values, LMAX)
+    out[:, LMAX:LMAX + NFL] = _mat(nf.str[-NFL:].str.rjust(NFL).values, NFL)
+    out[:, LMAX + NFL:LMAX + 2 * NFL] = _mat(cf.str[:NFL].str.ljust(NFL).values, NFL)
+    out[:, -1] = peps.str.len().values
+    return out
+
+
 class Dataset:
     """Một tập hàng (peptide, allele, nhãn) đã mã hoá. Các mảng cùng độ dài n."""
     __slots__ = ("pep", "al", "y", "P", "aid", "A")
@@ -69,7 +100,7 @@ class Data:
         import pyarrow.parquet as pq
         hdr = pq.ParquetFile(path).schema.names
         self.has_study = "pmids" in hdr and "parent" in hdr
-        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late", "ext_known") if c in hdr]
+        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late", "ext_known", "n_flank", "c_flank") if c in hdr]
         df = pd.read_parquet(path, columns=["peptide", "allele", "label", "neg_type", "split", "fold"] + extra)
         if self.has_study:
             # nghiên cứu nguồn của mỗi hàng: dương lấy từ pmids; decoy thừa hưởng từ peptide dương mà nó đối chiếu
@@ -87,6 +118,8 @@ class Data:
             df["sheld"] = False
             log("dataset không có pmids/parent: bỏ thí nghiệm H")
         df["neg_type"] = df["neg_type"].replace({"N4": "N3"})
+        if cfg.var_input and "n_flank" not in df:
+            log("CẢNH BÁO: dataset không có cột n_flank / c_flank: mọi flank sẽ là đệm (mô hình có ~flank=1 không thấy gì)")
         n_all = len(df)
         df = df[df.peptide.str.len().isin(cfg.lengths)].reset_index(drop=True)
         if len(df) != n_all:
@@ -173,8 +206,12 @@ class Data:
     def _dataset(self, d):
         d = d.reset_index(drop=True)
         aid = np.array([self.aidx[a] for a in d.allele.values], dtype=np.int64)
-        return Dataset(d.peptide.values, d.allele.values, d.label.values.astype(np.int8),
-                       encode(list(d.peptide.values), L), aid, self.ps_arr[aid])
+        if self.cfg.var_input:                       # mạng độ dài biến thiên: P là bố cục 22 cột của encode_var
+            P = encode_var(d.peptide.values, d.n_flank.values if "n_flank" in d else None,
+                           d.c_flank.values if "c_flank" in d else None)
+        else:
+            P = encode(list(d.peptide.values), L)
+        return Dataset(d.peptide.values, d.allele.values, d.label.values.astype(np.int8), P, aid, self.ps_arr[aid])
 
     def get(self, splits, neg, *, fold_in=None, fold_not=None, cap=None, held=None, seed=0, late=None):
         d = self.df[self.df.split.isin(splits) & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]

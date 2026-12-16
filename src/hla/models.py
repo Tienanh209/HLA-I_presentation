@@ -16,6 +16,7 @@ không bao giờ trùng khoá.
 """
 from __future__ import annotations
 
+import re
 import time
 import zlib
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from sklearn.metrics import average_precision_score
 
 from .data import L
 from .features import FEAT_TAGS, NEEDS_PLM, feature_matrix, position_features
+from .gine import VAR_KINDS, VarGraphNet
 from .metrics import evaluate, threshold_f1, threshold_p90
 from .nets import MLP, NET_KINDS, PeptideNet
 from .plm import PLMStore
@@ -39,7 +41,8 @@ AMODE = {"free": "none", "reliant": "pseudo", "id": "id"}
 HP_NET = {"layers": "layers", "heads": "heads", "dmodel": "dm", "window": "window", "gat_dropout": "gat_drop",
           "ffn_mult": "ffn_mult", "head_hidden": "hid", "head_dropout": "head_drop", "embed_dim": "d"}
 HP_TRAIN = ("lr", "batch", "epochs", "weight_decay")
-HP_KEYS = set(HP_NET) | set(HP_TRAIN)
+HP_VAR = ("flank", "edge")        # chỉ cho gine / vgat (src/hla/gine.py): flank=0|1, edge=0|1
+HP_KEYS = set(HP_NET) | set(HP_TRAIN) | set(HP_VAR)
 
 
 def _hp_value(v):
@@ -169,6 +172,12 @@ class Session:
         kw.update({HP_NET[k]: v for k, v in hp.items() if k in HP_NET})
         if kw["dm"] % kw["heads"]:
             raise ValueError(f"dmodel {kw['dm']} không chia hết cho heads {kw['heads']}")
+        if kind in VAR_KINDS:
+            return VarGraphNet(kind, mode, flank=hp.get("flank", 0), edge=hp.get("edge", 1), dm=kw["dm"], layers=kw["layers"],
+                               heads=kw["heads"], hid=kw["hid"], head_drop=kw["head_drop"], gat_drop=kw["gat_drop"],
+                               ffn_mult=kw["ffn_mult"])
+        if hp.keys() & set(HP_VAR):
+            raise ValueError(f"siêu tham số {sorted(hp.keys() & set(HP_VAR))} chỉ dùng cho {VAR_KINDS}, không dùng cho {kind}")
         return PeptideNet(kind, H, mode, len(self.data.alleles), contact=self.contact,
                           cnx_blocks=c.cnx_blocks, cnx_kernel=c.cnx_kernel, **kw)
 
@@ -197,7 +206,7 @@ class Session:
         model.eval()
         n, out = len(ins[0]), []
         with torch.no_grad():
-            bs = 2048 if getattr(model, "kind", "") == "hgatv2" else 8192     # tensor điểm attention (B,h,43,43,16) lớn
+            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
             for i in range(0, n, bs):
                 xb = [t[i:i + bs].to(self.dev) for t in ins]
                 xb = [t.float() if t.dtype == torch.float16 else t for t in xb]
@@ -247,6 +256,10 @@ class Session:
             TR, VA = self.TR, self.VA
         elif sp.neg == "S":       # chỉ huấn luyện trên các nghiên cứu KHÔNG bị giữ lại (thí nghiệm H)
             TR, VA = self.data.train_val(self.cfg.train_neg, self.seed, held=False)
+        elif re.fullmatch(r"r\d+(N[123])*", sp.neg):   # @r5 = 1:5 trộn N1+N2+N3; @r5N2 = 1:5 chỉ N2 (thí nghiệm R)
+            m = re.fullmatch(r"r(\d+)((?:N[123])*)", sp.neg)
+            types = re.findall(r"N[123]", m.group(2)) or ["N1", "N2", "N3"]
+            TR, VA = self.data.train_ratio(int(m.group(1)), types, self.seed), self.VA
         else:
             TR, VA = self.data.train_val(sp.neg, self.seed)
         tag = sp.plm or None
