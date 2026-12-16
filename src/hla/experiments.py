@@ -197,7 +197,7 @@ def jobs_R(S) -> Iterator[Job]:
     """R: huấn luyện main (allele-free) ở các tỉ lệ âm 1:k (r_ratios) rồi đánh giá trên CÙNG tập test (tỉ lệ kiểm tra cố định)."""
     base = _main_name(S, "free")
     sps = [S.cfg.primary_split] + [x for x in ("test_post", "ext_test") if S.cfg.primary_split == "test"]
-    trains = ["N1", "N2", "N3"] if S.cfg.r_by_type else [""]
+    trains = [t for t in ("N1", "N2", "N3") if t in S.cfg.r_tests] if S.cfg.r_by_type else [""]
     for r in S.cfg.r_ratios:
         for t in trains:
             for sp in sps:

@@ -59,10 +59,10 @@ def encode_var(peps, n_flank=None, c_flank=None):
 
 class Dataset:
     """Một tập hàng (peptide, allele, nhãn) đã mã hoá. Các mảng cùng độ dài n."""
-    __slots__ = ("pep", "al", "y", "P", "aid", "A")
+    __slots__ = ("pep", "al", "y", "P", "aid", "A", "S")
 
-    def __init__(self, pep, al, y, P, aid, A):
-        self.pep, self.al, self.y, self.P, self.aid, self.A = pep, al, y, P, aid, A
+    def __init__(self, pep, al, y, P, aid, A, S=None):
+        self.pep, self.al, self.y, self.P, self.aid, self.A, self.S = pep, al, y, P, aid, A, S    # S: chỉ số residue đầu peptide trong mảng ngữ cảnh protein (ctx)
 
     @property
     def n(self):
@@ -70,7 +70,8 @@ class Dataset:
 
     def sub(self, sel):
         """sel: mặt nạ bool hoặc chỉ số."""
-        return Dataset(self.pep[sel], self.al[sel], self.y[sel], self.P[sel], self.aid[sel], self.A[sel])
+        return Dataset(self.pep[sel], self.al[sel], self.y[sel], self.P[sel], self.aid[sel], self.A[sel],
+                       None if self.S is None else self.S[sel])
 
     def with_peptide_codes(self, P):
         """Cùng allele, nhãn, pseudosequence nhưng peptide đổi theo mã P. Chuỗi `pep` cũng được dựng lại từ P:
@@ -102,6 +103,10 @@ class Data:
         self.has_study = "pmids" in hdr and "parent" in hdr
         extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late", "ext_known", "n_flank", "c_flank") if c in hdr]
         df = pd.read_parquet(path, columns=["peptide", "allele", "label", "neg_type", "split", "fold"] + extra)
+        if cfg.ctx_dir:                                  # chỉ mục ngữ cảnh protein (scripts/build_ctx.py), cùng thứ tự hàng với parquet
+            cs = np.load(os.path.join(cfg.ds_dir, cfg.ctx_dir, "ctx_start.npy"))
+            assert len(cs) == len(df), f"ctx_start.npy có {len(cs):,} hàng, dataset.parquet có {len(df):,}: dựng lại bằng build_ctx.py"
+            df["cstart"] = cs.astype(np.int64)
         if self.has_study:
             # nghiên cứu nguồn của mỗi hàng: dương lấy từ pmids; decoy thừa hưởng từ peptide dương mà nó đối chiếu
             pos = df.neg_type == "pos"
@@ -121,6 +126,10 @@ class Data:
         if cfg.var_input and "n_flank" not in df:
             log("CẢNH BÁO: dataset không có cột n_flank / c_flank: mọi flank sẽ là đệm (mô hình có ~flank=1 không thấy gì)")
         n_all = len(df)
+        if cfg.ctx_dir:                                  # mọi mô hình của lần chạy này dùng CÙNG tập hàng: bỏ hàng không có vị trí (N3)
+            df = df[df.cstart >= 0]
+            log(f"ctx: giữ {len(df):,}/{n_all:,} hàng có vị trí trong protein (N3 xáo trộn và hàng không khớp bị bỏ)")
+            n_all = len(df)
         df = df[df.peptide.str.len().isin(cfg.lengths)].reset_index(drop=True)
         if len(df) != n_all:
             log(f"lọc theo độ dài {cfg.lengths}: {len(df):,}/{n_all:,} hàng")
@@ -203,6 +212,10 @@ class Data:
         self.ps_arr = encode([ps[a] for a in alleles], 34)
 
     # ------------------------------------------------------------------ truy vấn
+    def ctx_array(self):
+        """Mảng embedding residue (R, dim) float16 của mọi protein trong ctx (np.memmap)."""
+        return np.load(os.path.join(self.cfg.ds_dir, self.cfg.ctx_dir, "ctx_emb.npy"), mmap_mode="r")
+
     def _dataset(self, d):
         d = d.reset_index(drop=True)
         aid = np.array([self.aidx[a] for a in d.allele.values], dtype=np.int64)
@@ -211,7 +224,8 @@ class Data:
                            d.c_flank.values if "c_flank" in d else None)
         else:
             P = encode(list(d.peptide.values), L)
-        return Dataset(d.peptide.values, d.allele.values, d.label.values.astype(np.int8), P, aid, self.ps_arr[aid])
+        S = d.cstart.values.astype(np.int64) if self.cfg.ctx_dir else None
+        return Dataset(d.peptide.values, d.allele.values, d.label.values.astype(np.int8), P, aid, self.ps_arr[aid], S)
 
     def get(self, splits, neg, *, fold_in=None, fold_not=None, cap=None, held=None, seed=0, late=None):
         d = self.df[self.df.split.isin(splits) & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]

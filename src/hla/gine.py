@@ -46,7 +46,8 @@ class GINELayer(nn.Module):
 
 
 class VarGraphNet(nn.Module):
-    def __init__(self, kind, mode, flank=0, edge=1, dm=64, layers=3, heads=4, hid=128, head_drop=0.2, gat_drop=0.1, ffn_mult=2):
+    def __init__(self, kind, mode, flank=0, edge=1, dm=64, layers=3, heads=4, hid=128, head_drop=0.2, gat_drop=0.1, ffn_mult=2,
+                 ctx=False, ctx_dim=128):
         super().__init__()
         if kind not in VAR_KINDS:
             raise ValueError(f"kiến trúc độ dài biến thiên lạ: {kind}")
@@ -60,6 +61,11 @@ class VarGraphNet(nn.Module):
         self.pf = nn.Embedding(2 * NFL, dm)                   # vị trí của nút flank
         self.glob = nn.Parameter(torch.randn(dm) * 0.02)
         self.glen = nn.Embedding(LMAX + 1, dm)                # độ dài vào nút toàn cục
+        self.use_ctx = bool(ctx)
+        if self.use_ctx:                                      # ESM C đóng băng theo chuỗi protein, hợp nhất bằng cổng với embedding học được
+            self.cp = nn.Sequential(nn.LayerNorm(ctx_dim), nn.Linear(ctx_dim, dm))
+            self.cg = nn.Linear(2 * dm, dm)
+        self.ctx_table = None                                 # tensor (R, ctx_dim) trên thiết bị, gán từ ngoài (dùng chung giữa các mô hình)
         if kind == "gine":
             self.layers = nn.ModuleList([GINELayer(dm, ffn_mult, gat_drop) for _ in range(layers)])
         else:
@@ -91,11 +97,17 @@ class VarGraphNet(nn.Module):
         posC = self.pc((ln[:, None] - 1 - ar[None]).clamp(min=0))
         h = h + torch.cat([self.pn(ar)[None] + posC, self.pf(torch.arange(2 * NFL, device=dev))[None].expand(B, -1, -1)], 1)
         g = (self.glob[None] + self.glen(ln))[:, None]
-        h = torch.cat([h, g], 1)                                              # (B, 22, dm)
-
         valid = torch.cat([ar[None] < ln[:, None],
                            (codes[:, LMAX:] != PAD) & bool(self.flank),
                            torch.ones(B, 1, dtype=torch.bool, device=dev)], 1)             # (B, 22)
+        if self.use_ctx:
+            S = aid                                                           # (B,) chỉ số residue đầu peptide trong mảng ctx
+            s5 = torch.arange(NFL, device=dev)
+            idx = torch.cat([S[:, None] + ar[None], S[:, None] - NFL + s5[None], S[:, None] + ln[:, None] + s5[None]], 1)   # core, flank N, flank C
+            idx = torch.where(valid[:, :-1], idx, torch.zeros_like(idx)).clamp(min=0)
+            p = self.cp(self.ctx_table[idx].float())                          # (B, 21, dm)
+            h = h + torch.sigmoid(self.cg(torch.cat([h, p], -1))) * p
+        h = torch.cat([h, g], 1)                                              # (B, 22, dm)
         adj = valid[:, :, None] & valid[:, None, :] & self.struct[None]
         h = h * valid.unsqueeze(-1)
 

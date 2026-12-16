@@ -39,10 +39,17 @@ SMOKE_VAR = dict(dataset="sample_af", data_dir="data_sample/processed", run_name
                  tune_grid={"layers": [1], "dmodel": [32], "lr": [0.001]})
 
 
+# smoke test nhánh ESM C theo chuỗi protein (#ctx): cần data_sample/processed/sample_af/ctx (build_ctx.py + embed_proteins.py --fake)
+SMOKE_CTX = dict(SMOKE_VAR, run_name="smoke_test_ctx", run=["C", "F", "R"], ctx_dir="ctx", r_tests=["N1", "N2"],
+                 var_train=["r2N1", "r2N2"], r_ratios=[1, 2],
+                 var_models=["gine!free", "gine!free#ctx", "gine!free#ctx~flank=1", "vgat!free#ctx"])
+
+
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--smoke_test", action="store_true", help="chạy nhanh trên data_sample/ (CPU, PLM giả)")
     p.add_argument("--smoke_test_var", action="store_true", help="chạy nhanh mạng độ dài biến thiên (gine, vgat) trên data_sample/sample_af")
+    p.add_argument("--smoke_test_ctx", action="store_true", help="chạy nhanh nhánh #ctx (ESM C theo chuỗi protein, embedding giả)")
     p.add_argument("--plan", action="store_true", help="chỉ in kế hoạch")
     p.add_argument("--config", default="configs/default.yaml")
     p.add_argument("--run_name")
@@ -58,13 +65,15 @@ def main():
     a = parse_args()
     over = {}
     cfg_path = project_path(a.config)
-    smoke = a.smoke_test or a.smoke_test_var
+    smoke = a.smoke_test or a.smoke_test_var or a.smoke_test_ctx
     if cfg_path.exists() and not smoke:
         over.update(yaml.safe_load(cfg_path.read_text()) or {})
     if a.smoke_test:
         over.update(SMOKE)
     if a.smoke_test_var:
         over.update(SMOKE_VAR)
+    if a.smoke_test_ctx:
+        over.update(SMOKE_CTX)
     for k in ("run_name", "dataset", "data_dir", "run", "seeds"):
         if getattr(a, k) is not None:
             over[k] = getattr(a, k)

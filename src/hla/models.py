@@ -80,8 +80,8 @@ class Spec:
         if amode not in ("", "free", "reliant", "id"):
             raise ValueError(f"hậu tố allele lạ: !{amode} (trong {name})")
         if kind in NET_KINDS:
-            if plm and plm not in FEAT_TAGS:
-                raise ValueError(f"mạng thuần chỉ nhận #aac hoặc #blosum, muốn PLM hãy dùng plm:{kind}#{plm} (trong {name})")
+            if plm and plm not in FEAT_TAGS and not (plm == "ctx" and kind in VAR_KINDS):
+                raise ValueError(f"mạng thuần chỉ nhận #aac hoặc #blosum (gine/vgat: #ctx), muốn PLM hãy dùng plm:{kind}#{plm} (trong {name})")
             if opt and opt not in ("none", "id", "pseudo"):
                 raise ValueError(f"mode allele lạ: :{opt} (trong {name})")
         elif kind == "plm":
@@ -145,6 +145,7 @@ class Session:
             self.contact = torch.tensor(c)
             log(f"hgat: bản đồ tiếp xúc ({int(c.sum())} cạnh trên {L * 34})")
         self.seed, self.rng, self.TR, self.VA, self._models = None, None, None, None, {}
+        self._ctx = None            # tensor embedding ngữ cảnh protein trên thiết bị, tạo một lần cho mọi mô hình
         self.failures = []          # (việc, lỗi) của các mô hình bị bỏ vì lỗi: runner in tóm tắt, smoke test coi là thất bại
 
     # ------------------------------------------------------------------ seed
@@ -164,7 +165,16 @@ class Session:
         return self.spec(name).name(self.cfg.train_neg)
 
     # ------------------------------------------------------------------ huấn luyện
-    def make_net(self, kind, H, mode, hp=None):
+    def _ctx_tensor(self):
+        if self._ctx is None:
+            if not self.cfg.ctx_dir:
+                raise ValueError("mô hình '#ctx' cần ctx_dir (scripts/build_ctx.py và embed_proteins.py)")
+            arr = self.data.ctx_array()
+            self.log(f"   nạp embedding ngữ cảnh protein {arr.shape} ({arr.nbytes / 1e9:.2f} GB) lên {self.dev}")
+            self._ctx = torch.from_numpy(np.ascontiguousarray(arr)).to(self.dev)
+        return self._ctx
+
+    def make_net(self, kind, H, mode, hp=None, ctx=False):
         """hp: dict siêu tham số ghi đè Config (khoá trong HP_NET), thường lấy từ Spec.hp."""
         c, hp = self.cfg, dict(hp or {})
         kw = dict(heads=c.heads, dm=c.dmodel, layers=c.gat_layers, window=c.gat_window, gat_drop=c.gat_dropout,
@@ -173,9 +183,12 @@ class Session:
         if kw["dm"] % kw["heads"]:
             raise ValueError(f"dmodel {kw['dm']} không chia hết cho heads {kw['heads']}")
         if kind in VAR_KINDS:
-            return VarGraphNet(kind, mode, flank=hp.get("flank", 0), edge=hp.get("edge", 1), dm=kw["dm"], layers=kw["layers"],
-                               heads=kw["heads"], hid=kw["hid"], head_drop=kw["head_drop"], gat_drop=kw["gat_drop"],
-                               ffn_mult=kw["ffn_mult"])
+            net = VarGraphNet(kind, mode, flank=hp.get("flank", 0), edge=hp.get("edge", 1), dm=kw["dm"], layers=kw["layers"],
+                              heads=kw["heads"], hid=kw["hid"], head_drop=kw["head_drop"], gat_drop=kw["gat_drop"],
+                              ffn_mult=kw["ffn_mult"], ctx=ctx, ctx_dim=(self._ctx_tensor().shape[1] if ctx else 128))
+            if ctx:
+                net.ctx_table = self._ctx_tensor()
+            return net
         if hp.keys() & set(HP_VAR):
             raise ValueError(f"siêu tham số {sorted(hp.keys() & set(HP_VAR))} chỉ dùng cho {VAR_KINDS}, không dùng cho {kind}")
         return PeptideNet(kind, H, mode, len(self.data.alleles), contact=self.contact,
@@ -186,6 +199,9 @@ class Session:
         Trả (net, tag): tag = tag đầu vào theo vị trí (PLM / aac / blosum) hoặc None; dùng self._ins(d, tag) để dự đoán."""
         tag = sp.plm or None
         hp = dict(sp.hp)
+        if tag == "ctx":                                          # gine / vgat + ESM C theo chuỗi protein: đầu vào (P, A, S)
+            Et, Ev = self._ins(trn, "ctx"), self._ins(van, "ctx")
+            return self.fit(self.make_net(sp.kind, 0, sp.net_mode, hp, ctx=True), Et, trn.y, Ev, van.y, hp), tag
         if sp.kind in NET_KINDS and not tag:
             arch, H, Et, Ev = sp.kind, 0, self._ins(trn), self._ins(van)
         else:                                                     # đầu vào theo vị trí: embedding PLM, hoặc #aac / #blosum
@@ -196,6 +212,9 @@ class Session:
         return net, tag
 
     def _ins(self, d, tag=None):
+        if tag == "ctx":
+            assert d.S is not None, "dữ liệu không có chỉ số ctx: đặt cfg.ctx_dir"
+            return torch.tensor(d.P), torch.tensor(d.A), torch.tensor(d.S)
         if tag in FEAT_TAGS:
             P = torch.tensor(position_features(tag, d))
         else:

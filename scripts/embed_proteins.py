@@ -1,0 +1,150 @@
+"""Nhúng CẢ CHUỖI protein bằng ESM C đóng băng, chiếu xuống `dim` chiều bằng PCA cố định, ghi mảng residue toàn cục (giai đoạn 2).
+
+  python scripts/embed_proteins.py --ctx_dir /content/data/hla_af_v3/ctx            # GPU
+  python scripts/embed_proteins.py --ctx_dir data_sample/processed/sample_af/ctx --fake   # CPU, embedding giả để gỡ lỗi
+
+Đọc ctx_proteins.fasta (do scripts/build_ctx.py tạo) và ghi ctx_emb.npy float16 (tổng_residue, dim) theo đúng offset trong
+ctx_proteins.json, cùng pca.npz (mean, thành phần, tỉ lệ phương sai). Protein dài hơn 1022 residue được cắt thành các khối chồng
+nhau (lề 64) và ghép lại bằng phần giữa của mỗi khối. Chạy lại thì dùng tiếp ctx_emb.npy chưa hoàn tất bị bỏ: ghi vào file tạm rồi đổi tên.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.build_ctx import read_fasta  # noqa: E402
+
+W, M = 1022, 64                       # độ dài khối và lề chồng nhau
+AAS = "ACDEFGHIKLMNPQRSTVWY"
+
+
+def chunks(L):
+    """[(s, e, keep_lo, keep_hi)] phủ [0, L) bằng phần giữa của từng khối."""
+    out, s = [], 0
+    while True:
+        e = min(s + W, L)
+        out.append((s, e, s if s == 0 else s + M, e if e == L else e - M))
+        if e == L:
+            return out
+        s += W - 2 * M
+
+
+def fake_embed(seq, dim):
+    """Embedding giả có ngữ cảnh (trung bình trượt) để thử code: không dùng cho khoa học."""
+    r = np.random.default_rng(0)
+    A, B = r.normal(size=(21, dim)), r.normal(size=(21, dim))
+    idx = np.array([AAS.find(c) if c in AAS else 20 for c in seq])
+    x = A[idx]
+    k = np.ones(7) / 7
+    ctx = np.stack([np.convolve(B[idx][:, j], k, mode="same") for j in range(dim)], 1)
+    return (x + ctx).astype(np.float16)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ctx_dir", required=True)
+    ap.add_argument("--model", default="esmc600m")
+    ap.add_argument("--dim", type=int, default=128)
+    ap.add_argument("--hf_cache", default="/content/hf")
+    ap.add_argument("--token_budget", type=int, default=16000)
+    ap.add_argument("--pca_proteins", type=int, default=400)
+    ap.add_argument("--fake", action="store_true")
+    a = ap.parse_args()
+    d = Path(a.ctx_dir)
+    offs = json.load(open(d / "ctx_proteins.json"))
+    seqs = read_fasta(d / "ctx_proteins.fasta")
+    total = sum(v[1] for v in offs.values())
+    print(f"{len(seqs):,} protein, {total:,} residue", flush=True)
+    out_tmp = d / "ctx_emb.tmp.npy"
+    arr = np.lib.format.open_memmap(out_tmp, mode="w+", dtype=np.float16, shape=(total, a.dim))
+
+    if a.fake:
+        for p, s in seqs.items():
+            o = offs[p][0]
+            arr[o:o + len(s)] = fake_embed(s, a.dim)
+        arr.flush()
+        os.replace(out_tmp, d / "ctx_emb.npy")
+        print("xong (embedding giả)")
+        return
+
+    from src.hla.plm import PLMStore
+    dev = torch.device("cuda")
+    store = PLMStore(SimpleNamespace(hf_cache=a.hf_cache, emb_dir="/content/emb_cache"), dev, [])
+    tok, mod, _ = store._load(a.model)
+    for p_ in mod.parameters():
+        p_.requires_grad_(False)
+
+    def run(batch):
+        """batch: [(prot, seq_chunk)] -> list mảng (len, H) float32 trên GPU (fp16 autocast, quay về fp32 nếu NaN)."""
+        tk = tok([c for _, c in batch], return_tensors="pt", padding=True).to(dev)
+        for amp in (True, False):
+            with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, enabled=amp):
+                h = mod(**tk).last_hidden_state.float()
+            if torch.isfinite(h).all():
+                break
+        return [h[i, 1:1 + len(c)] for i, (_, c) in enumerate(batch)]
+
+    items = []                                                         # (prot, s, e, lo, hi)
+    for p, s in seqs.items():
+        for (cs, ce, lo, hi) in chunks(len(s)):
+            items.append((p, cs, ce, lo, hi))
+    items.sort(key=lambda t: t[2] - t[1])
+
+    def batches(its):
+        """its đã sắp tăng dần theo độ dài: độ dài đệm của cả lô = độ dài khối cuối."""
+        cur = []
+        for it in its:
+            n = it[2] - it[1] + 2
+            if cur and (len(cur) + 1) * n > a.token_budget:
+                yield cur
+                cur = []
+            cur.append(it)
+        if cur:
+            yield cur
+
+    # ---- PCA trên mẫu residue của vài protein ----
+    rs = np.random.default_rng(0)
+    pick = set(rs.choice(len(seqs), min(a.pca_proteins, len(seqs)), replace=False).tolist())
+    names = list(seqs)
+    samp = [(names[i], seqs[names[i]][:W]) for i in sorted(pick)]
+    feats = []
+    for i in range(0, len(samp), 16):
+        feats += [h.half().cpu() for h in run(samp[i:i + 16])]
+    X = torch.cat(feats).float().to(dev)
+    mean = X.mean(0)
+    Xc = X - mean
+    ev, V = torch.linalg.eigh(Xc.T @ Xc / len(Xc))
+    comps = V[:, -a.dim:].flip(1)                                       # (H, dim): trục có phương sai lớn nhất trước
+    ratio = float(ev[-a.dim:].sum() / ev.sum())
+    print(f"PCA: {len(X):,} residue mẫu, H={X.shape[1]}, {a.dim} chiều giữ {ratio:.3f} phương sai", flush=True)
+    np.savez(d / "pca.npz", mean=mean.cpu().numpy(), comps=comps.cpu().numpy(), explained=ratio)
+    del X, Xc, feats
+
+    # ---- nhúng toàn bộ ----
+    t0, done, last = time.time(), 0, 0.0
+    for b in batches(items):
+        hs = run([(p, seqs[p][s:e]) for p, s, e, _, _ in b])
+        for (p, s, e, lo, hi), h in zip(b, hs):
+            z = ((h - mean) @ comps).half().cpu().numpy()
+            o = offs[p][0]
+            arr[o + lo:o + hi] = z[lo - s:hi - s]
+        done += len(b)
+        if time.time() - last > 60 or done == len(items):
+            last = time.time()
+            print(f"   {done:,}/{len(items):,} khối ({time.time() - t0:.0f}s)", flush=True)
+    arr.flush()
+    ok = np.isfinite(np.asarray(arr[::997])).all()
+    assert ok, "embedding có NaN/inf"
+    os.replace(out_tmp, d / "ctx_emb.npy")
+    print(f"xong: {total:,} residue x {a.dim} -> {d / 'ctx_emb.npy'} ({(time.time() - t0) / 60:.1f} phút)")
+
+
+if __name__ == "__main__":
+    main()

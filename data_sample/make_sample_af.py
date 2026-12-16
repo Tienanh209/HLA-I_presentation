@@ -4,6 +4,9 @@
   python scripts/prepare_data.py --datasets sample_af --raw_dir data_sample/raw --out_dir data_sample/processed \
       --inventory_dir results/data_inventory_sample
   python scripts/train.py --smoke_test_var
+  python scripts/build_ctx.py --dataset_dir data_sample/processed/sample_af --fasta data_sample/raw/sample_af/proteome.fasta
+  python scripts/embed_proteins.py --ctx_dir data_sample/processed/sample_af/ctx --fake
+  python scripts/train.py --smoke_test_ctx
 
 Tín hiệu thật: hai motif neo (P2, PΩ ở đầu C) nên mô hình phải biết vị trí tính từ cả hai đầu. Kết quả không có ý nghĩa khoa học.
 """
@@ -30,12 +33,12 @@ def main(seed=11):
         return s[i:i + n], s[i - 5:i], s[i + n:i + n + 5]
 
     def positive(pid):
-        n = rnd.choice([8, 9, 9, 9, 10, 10, 11])
-        pep, nf, cf = window(pid, n)
-        p2, pl = rnd.choice(MOTIFS)
-        q = list(pep)
-        q[1], q[-1] = rnd.choice(p2), rnd.choice(pl)
-        return "".join(q), nf, cf
+        """Cửa sổ THẬT của protein có motif neo (P2, PΩ) hợp lệ: như dữ liệu thật, peptide nằm đúng trong protein nguồn."""
+        while True:
+            n = rnd.choice([8, 9, 9, 9, 10, 10, 11])
+            pep, nf, cf = window(pid, n)
+            if any(pep[1] in m[0] and pep[-1] in m[1] for m in MOTIFS):
+                return pep, nf, cf
 
     rows, seen = [], set()
 
@@ -59,12 +62,16 @@ def main(seed=11):
                 d2, f2, g2 = window(pid, len(pep))                          # N2: cùng protein
                 q = list(pep)
                 rnd.shuffle(q)                                              # N3: xáo trộn, giữ flank của dương
-                for nt, dp, a, b in (("N1", d1, f1, g1), ("N2", d2, f2, g2), ("N3", "".join(q), nf, cf)):
-                    rows.append(dict(peptide=dp, label=0, neg_type=nt, parent=pep, pmids=None, n_flank=a, c_flank=b, **common))
+                for nt, dp, a, b, src in (("N1", d1, f1, g1, other), ("N2", d2, f2, g2, pid), ("N3", "".join(q), nf, cf, pid)):
+                    rows.append(dict(peptide=dp, label=0, neg_type=nt, parent=pep, pmids=None, n_flank=a, c_flank=b,
+                                     **dict(common, protein=src)))              # N1: protein của chính cửa sổ (như v3)
 
     add(500, "dev", lambda k: 0 if k % 5 == 0 else 1, 2, "train")
     add(120, "test", lambda k: -1, 4, "test", late_fn=lambda k: int(k % 3 == 0))
     add(80, "ext_test", lambda k: -1, 4, "test", known_fn=lambda k: int(k % 2 == 0))
+    with open(OUT / "proteome.fasta", "w") as f:                       # định dạng UniProt: >sp|mã|tên
+        for pid, seq in prots.items():
+            f.write(f">sp|{pid}|{pid}_SAMPLE\n{seq}\n")
     df = pd.DataFrame(rows).sample(frac=1, random_state=seed).reset_index(drop=True)
     cols = ["peptide", "allele", "label", "neg_type", "protein_split", "protein", "group_id", "parent", "pmids", "n_studies",
             "first_date", "tier_pos_min", "split", "fold", "n_flank", "c_flank", "resolved", "late", "ext_known"]

@@ -29,6 +29,8 @@ class Config:
                                          # đặt true với lengths=[9] để so gine / vgat với mạng cũ trên cùng 9-mer
     var_models: list = field(default_factory=lambda: [
         "gine!free", "gine!free~flank=1", "gine!free~edge=0", "vgat!free", "vgat!free~flank=1"])   # C ở chế độ var_input
+    ctx_dir: str | None = None           # thư mục con của ds_dir có ctx_start.npy, ctx_emb.npy (scripts/build_ctx.py, embed_proteins.py).
+                                         # Đặt thì mọi hàng không có vị trí trong protein (N3) bị bỏ; mô hình '#ctx' mới dùng được ESM C theo chuỗi protein
     var_train: list = field(default_factory=lambda: ["r5N1", "r5N2", "r5N3"])   # var_input: mỗi mô hình huấn luyện RIÊNG trên từng loại decoy,
                                          # 1:5 mỗi loại ("r5N2" = 1:5 chỉ N2); "r5" = trộn N1+N2+N3; "" = chỉ train_neg. Mỗi phần tử là một lần huấn luyện
 
@@ -144,6 +146,10 @@ class Config:
             self.var_train = [self.var_train]
         if list(self.lengths) != [9]:
             self.var_input = True
+        if self.ctx_dir:
+            assert self.var_input, "ctx_dir chỉ dùng với đầu vào độ dài biến thiên (var_input)"
+            bad = [t for t in list(self.r_tests) + [x for x in self.var_train if "N3" in x] if "N3" in t]
+            assert not bad, "ctx_dir loại N3 (không có vị trí trong protein): bỏ N3 khỏi r_tests và var_train"
         if self.var_input:
             ok = ("C", "F", "R", "T")
             bad = [e for e in self.run if e not in ok]
