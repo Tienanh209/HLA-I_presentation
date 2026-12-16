@@ -32,11 +32,13 @@ def main():
     p.add_argument("--source_dir", default="datasets")
     p.add_argument("--raw_dir", default="data/raw")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--allele_free", action="store_true", help="dataset v3: không cần hla_prot.fasta và panel_allele_table.csv")
     a = p.parse_args()
     src_dir, dst_dir = project_path(a.source_dir), project_path(a.raw_dir) / a.dataset
     dst_dir.mkdir(parents=True, exist_ok=True)
     missing = []
-    for rel, name, required in FILES:
+    files = FILES[:1] if a.allele_free else FILES
+    for rel, name, required in files:
         rel = rel.replace("final/", f"{a.final_subdir}/", 1)
         src, dst = src_dir / rel, dst_dir / name
         if not src.exists():
