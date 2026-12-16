@@ -118,3 +118,15 @@ Việc phải làm trước khi tin kết quả so sánh: kiểm tra peptide/ngh
 - Hệ quả: bỏ panel 82 allele, allele holdout, LOAO, nút allele, PLM cho HLA. Giữ split theo cụm protein, temporal, study-holdout, ext_test (mọi dự án PRIDE, không cần đơn allele).
 - Dữ liệu v2e (allele-resolved, có ext_test 27.424 dương từ PXD073207 và PXD051538, 7.961.445 hàng, 0 lỗi) vẫn còn trên Drive (`final_v2e`) như một tập tham khảo mono-allelic sạch.
 - Chưa chốt: cách so với công cụ ngoài (max điểm trên nhóm allele; MHCrank / AP của MHCflurry cho phần xử lý). Mô hình: GINE / Gated-GIN với đầu vào peptide (+ PLM, flank tuỳ chọn) bỏ nút allele.
+
+### 6.8 Cách so với công cụ ngoài, hướng allele-free (đề xuất 16/12/2026)
+Công cụ ngoài (NetMHCpan, MHCflurry, MixMHCpred) cần allele, mô hình của ta thì không. Giao thức:
+1. **Điểm allele-free của công cụ T** cho peptide p: `S_T(p) = max_{a in A} score_T(p, a)` (điểm trình diện EL hoặc presentation score), với `A` là một nhóm allele cố định.
+2. **Ba nhóm A, báo cáo cả ba:**
+   - `A12`: 12 allele tham chiếu đại diện các siêu nhóm HLA (đề xuất: A*01:01, A*02:01, A*03:01, A*24:02, A*26:01, B*07:02, B*08:01, B*27:05, B*39:01, B*40:01, B*58:01, B*15:01; danh sách cần đối chiếu với tài liệu của nhóm NetMHCpan, chưa kiểm);
+   - `A82`: 82 allele của dataset v2 (đủ dữ liệu);
+   - đường cong theo kích thước `|A|` (1, 3, 6, 12, 82; xếp theo tần suất): lấy max trên nhiều allele làm tăng dương tính giả, nên không có một `|A|` "đúng", chỉ có độ nhạy.
+3. **Tập đánh giá:** `conv_test` (1:20), `temporal`, `ext_test` (độc lập, peptide không có trong IEDB người). `ext_test` là kết quả chính cho so sánh, vì công cụ ngoài có thể đã huấn luyện trên IEDB.
+4. **Công cụ, theo thứ tự ưu tiên:** (a) MHCflurry 2.0: miễn phí, `pip`, chạy được trên Colab; lấy cả presentation score (max trên A) và điểm xử lý (không cần allele, dùng flank 5 aa của dataset); (b) NetMHCpan-4.1 hoặc 4.2: cần giấy phép học thuật DTU, bạn tự đăng ký; (c) MixMHCpred, BigMHC: tuỳ chọn; (d) MHCrank cho phần xử lý nếu có mã công khai.
+5. **Phân tích phụ (tập đã gán allele):** với dương có allele 4 chữ số (khoảng 40% peptide dương), điểm công cụ ở **đúng allele** làm cận trên "biết allele"; cho thấy mất bao nhiêu khi allele không biết.
+6. **Ràng buộc phải nêu trong bài:** công cụ ngoài có lợi thế (nhận allele); thiên lệch theo `|A|`; có thể đã thấy dữ liệu test; chỉ số theo ngưỡng không so được (ngưỡng chọn trên val của ta). Chỉ báo AUPRC, AUROC, rec@P0.9 với bootstrap theo cụm protein.
