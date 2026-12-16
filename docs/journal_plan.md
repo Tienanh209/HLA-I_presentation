@@ -134,3 +134,6 @@ Công cụ ngoài (NetMHCpan, MHCflurry, MixMHCpred) cần allele, mô hình c�
 ### 6.9 Gộp conv_test và temporal (16/12/2026)
 - v3 chỉ có `test` (protein chưa thấy; 37.514 dương) + cờ `late`; `test_pre` / `test_post` là phần cũ / mới để phân tích độ lệch theo thời gian. Train và val vẫn chỉ giữ dữ liệu trước 2023-12-31. `ext_test` giữ riêng (nguồn ngoài IEDB, so với công cụ ngoài).
 - Mã: `Config.primary_split` ("test" cho v3, "conv_test" mặc định cho v1/v2), `configs/af_v3.yaml`.
+
+### 6.10 Tỉ lệ dương:âm của các công trình liên quan (16/12/2026)
+Chi tiết ở `docs/related_work.md` mục 8. Tóm tắt: đánh giá ở 1:1 (TransHLA), 1:5 (MUNIS), khoảng 1:20 (NetMHCpan-4.x, BigMHC), 1:99 (MHCflurry 2.0, MHCrank), 1:999 (RBM-MHC); không có chuẩn chung. Test của ta khoảng 1:20 mỗi loại decoy, khớp NetMHCpan / BigMHC. Kế hoạch: báo cáo chính ở 1:20, và đánh giá lại ở 1:1, 1:5, 1:99 bằng trọng số cho âm (hạ chính xác, nâng ước lượng); báo N1 và N2 riêng; báo PPV ở N = số ligand và N = 0,95 lần số ligand.
