@@ -112,6 +112,22 @@ def run(cfg: dict) -> pd.DataFrame:
             w = np.clip(np.array([len(seqs[i]) - k_ + 1 for i in pis]), 0, None)
             by_split[(s, k_)] = (pis, np.cumsum(w))
         print(f"   {s}: {len(pis):,} protein")
+    # N1 của val và test: pool protein rộng hơn. Protein giàu ligand có ít cửa sổ không phải ligand (khoảng 500 cửa sổ mỗi độ dài,
+    # trong khi cần 20 decoy cho mỗi dương, tức hơn 400), nên chỉ lấy trong 800 protein test thì N1 cạn và tỉ lệ thực chỉ khoảng 1:12.
+    # Mở rộng bằng các protein KHÔNG thuộc train/val/test (chưa có trong pool); chia đôi theo băm để val và test không dùng chung.
+    # Train giữ nguyên pool riêng, nên decoy của val/test không bao giờ nằm trong protein train.
+    if cfg.get("AF_EXTRA_DECOY_POOL", True):
+        used = set(psplit.index)
+        extra = {"val": [], "test": []}
+        for i, a_ in enumerate(ids):
+            if a_ not in used:
+                extra["val" if H(SEED, f"decoypool|{a_}") % 2 == 0 else "test"].append(i)
+        for s in ("val", "test"):
+            for k_ in Lhs:
+                pis = by_split[(s, k_)][0] + extra[s]
+                w = np.clip(np.array([len(seqs[i]) - k_ + 1 for i in pis]), 0, None)
+                by_split[(s, k_)] = (pis, np.cumsum(w))
+        print(f"   pool decoy N1 mở rộng: val +{len(extra['val']):,} protein, test +{len(extra['test']):,} protein")
     sub_longer = {k_: set() for k_ in Lhs}
     if NEST:
         for x in global_pos:
@@ -259,6 +275,12 @@ def run(cfg: dict) -> pd.DataFrame:
                     line += f" | {nt}: {npos:,}+/{nn:,}- chance {npos / (npos + nn):.3f}"
             REP.append(line)
             print(line)
+    REP.append("   decoy mỗi dương theo tập (mục tiêu: train " + str(KT) + ", val/test/ext " + str(KE) + "):")
+    for sp in ("dev", "conv_test", "temporal", "ext_test"):
+        x = d[d.split == sp]
+        if x.label.sum():
+            REP.append(f"   {sp:<10} " + " ".join(f"{nt}: {int((x.neg_type == nt).sum()) / int(x.label.sum()):.1f}" for nt in ("N1", "N2", "N3")))
+            print(REP[-1])
     nbad = sum(r.startswith("[LỖI]") for r in REP)
     open(f"{D['final']}/validation_report.txt", "w", encoding="utf-8").write("\n".join(REP) + f"\n\nSố kiểm tra lỗi: {nbad}\n")
     mark_done(f"{D['final']}/s4af.done.json", n_rows=int(len(d)), n_pos=int((d.label == 1).sum()), errors=nbad,

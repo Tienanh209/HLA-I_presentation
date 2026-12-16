@@ -89,6 +89,7 @@ CFG = dict(
     NEG_RATIO_EVAL=20,           # ở val và test: 20 mỗi loại, khớp BigMHC (khoảng 1:20); ngưỡng chọn trên val cùng tỉ lệ với test
     # Nguồn ngoài chỉ để kiểm tra (ext_test), chỉ cần cột peptide, đường dẫn tính từ datasets/raw/:
     #   dict(name="pxd073207", path="external/pxd073207_mono.csv", peptide="peptide", date="2026-01-19")
+    AF_EXTRA_DECOY_POOL=True,    # N1 của val/test lấy thêm từ protein chưa thuộc train/val/test (chia đôi theo băm); False = chỉ protein cùng tập
     AF_EXTERNAL=[],
 
     # ------------------------- s4: dựng dataset --------------------- #
