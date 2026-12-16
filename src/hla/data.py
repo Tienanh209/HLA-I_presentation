@@ -251,7 +251,7 @@ class Data:
             pos = df[df.neg_type == "pos"]
             pool = df[df.neg_type.isin(types)]
             n = int(round(ratio * len(pos)))
-            if len(pool) < n and len(pool) >= 0.9 * n:        # thiếu <= 10% (vd N2 ở protein dày ligand): lấy hết, ghi log
+            if len(pool) < n and len(pool) >= 0.8 * n:        # thiếu <= 20% (vd N2 ở protein dày ligand): lấy hết, ghi log
                 self.log(f"   CẢNH BÁO: train 1:{ratio} ({'+'.join(types)}) cần {n:,} âm, chỉ có {len(pool):,}: dùng hết "
                          f"(tỉ lệ thực {len(pool) / len(pos):.2f})")
                 n = len(pool)
