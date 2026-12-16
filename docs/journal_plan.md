@@ -137,3 +137,5 @@ Công cụ ngoài (NetMHCpan, MHCflurry, MixMHCpred) cần allele, mô hình c�
 
 ### 6.10 Tỉ lệ dương:âm của các công trình liên quan (16/12/2026)
 Chi tiết ở `docs/related_work.md` mục 8. Tóm tắt: đánh giá ở 1:1 (TransHLA), 1:5 (MUNIS), khoảng 1:20 (NetMHCpan-4.x, BigMHC), 1:99 (MHCflurry 2.0, MHCrank), 1:999 (RBM-MHC); không có chuẩn chung. Test của ta khoảng 1:20 mỗi loại decoy, khớp NetMHCpan / BigMHC. Kế hoạch: báo cáo chính ở 1:20, và đánh giá lại ở 1:1, 1:5, 1:99 bằng trọng số cho âm (hạ chính xác, nâng ước lượng); báo N1 và N2 riêng; báo PPV ở N = số ligand và N = 0,95 lần số ligand.
+
+**Chỉnh 6.10 (16/12/2026):** lưới tỉ lệ đánh giá chính là **1:1, 1:5, 1:10, 1:20** (hạ từ 1:20 bằng trọng số cho âm, chính xác, không ngoại suy; N2 chỉ có khoảng 13 âm mỗi dương nên mức 1:20 của N2 thực tế là khoảng 1:13). 1:99 (MHCflurry, MHCrank, RBM-MHC) chỉ là phần phụ, ước lượng bằng cách nâng trọng số, ghi rõ là ước lượng.
