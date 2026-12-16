@@ -62,7 +62,7 @@ class LOAO:
 
     def candidates(self):
         S = self.S
-        d = S.data.test_set("conv_test", S.cfg.train_neg)
+        d = S.data.test_set(S.cfg.primary_split, S.cfg.train_neg)
         pos = pd.Series(d.al[d.y == 1]).value_counts()
         mn = int(self.S.cfg.loao_min_pos or S.cfg.min_per_allele_test)
         pool = S.cfg.loao_alleles or sorted(pos.index)
@@ -70,7 +70,7 @@ class LOAO:
 
     def run_seed(self):
         S, cfg = self.S, self.S.cfg
-        d = S.data.test_set("conv_test", cfg.train_neg)
+        d = S.data.test_set(cfg.primary_split, cfg.train_neg)
         cand, mn = self.candidates()
         S.log(f"LOAO seed {S.seed}: {len(cand)} allele (>= {mn} dương trong conv_test, không phải allele holdout), "
               f"mô hình {self.models}")

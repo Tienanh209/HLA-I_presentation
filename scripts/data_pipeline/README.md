@@ -42,7 +42,7 @@ chưa gán allele (v2 bỏ các bản ghi này; chúng là hơn một nửa số
 
 | Bước | File | Việc |
 |---|---|---|
-| s3af | `s3_select_af.py` | gộp thành MỘT dòng cho mỗi peptide; gắn protein, group, flank 5 acid amin hai đầu; chia train/val/test theo cụm protein; test chia `conv_test` / `temporal` theo ngày |
+| s3af | `s3_select_af.py` | gộp thành MỘT dòng cho mỗi peptide; gắn protein, group, flank 5 acid amin hai đầu; chia train/val/test theo cụm protein; protein test là MỘT tập `test`, cột `late` (first_date > T) tách phần cũ / mới (`test_pre`, `test_post` ở mã đọc) |
 | s4af | `s4_build_af.py` | decoy cùng độ dài, CÓ flank lấy từ cửa sổ proteome của chính nó (không thì mô hình phân biệt bằng việc có flank); `NEG_RATIO_TRAIN` cho train, `NEG_RATIO_EVAL` cho val và test; `ext_test` từ `AF_EXTERNAL` (chỉ cần cột peptide) |
 
 Cột `allele` = "ANY". Không có panel allele, allele holdout, LOAO. `ext_test`: peptide không có trong IEDB người, nằm trên protein thuộc test hoặc ngoài pool, chưa xuất hiện ở dev.

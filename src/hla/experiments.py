@@ -45,7 +45,7 @@ class Job:
 
 
 def _primary(S):
-    return "conv_test", S.cfg.train_neg
+    return S.cfg.primary_split, S.cfg.train_neg
 
 
 # ====================================================================== A, B, C
@@ -112,7 +112,7 @@ def jobs_D(S) -> Iterator[Job]:
     nm = _main_name(S, "reliant")
     for trn in ("N1", "N2", "N3"):
         for tneg in ("N1", "N2", "N3"):
-            yield Job("D", f"{nm}@{trn}", "conv_test", tneg)
+            yield Job("D", f"{nm}@{trn}", S.cfg.primary_split, tneg)
 
 
 def jobs_E(S) -> Iterator[Job]:
@@ -129,15 +129,16 @@ def jobs_F(S) -> Iterator[Job]:
     M, neg = S.cfg.main, S.cfg.train_neg
     names = ["lr:onehot!reliant"] + ([f"{M}!reliant"] if S.cfg.main_input == "plm" else []) \
         + [_main_name(S, "free"), _main_name(S, "reliant")]
+    old, new = (("test_pre", "test_post") if S.cfg.primary_split == "test" else ("conv_test", "temporal"))
     for nm in names:
-        yield Job("F", nm, "temporal", neg, True)
-        yield Job("F", nm, "conv_test", neg)
+        yield Job("F", nm, new, neg, True)
+        yield Job("F", nm, old, neg)
 
 
 def jobs_H(S) -> Iterator[Job]:
     M, neg = S.cfg.main, S.cfg.train_neg
     for nm in dict.fromkeys([f"{M}!reliant", _main_name(S, "reliant")]):      # one-hot, và PLM nếu main_input=plm
-        yield Job("H", nm, "conv_test", neg)
+        yield Job("H", nm, S.cfg.primary_split, neg)
         yield Job("H", f"{nm}@S", "study_holdout", neg)
 
 
@@ -244,7 +245,7 @@ def print_plan(S):
             S.log(f"   -> {n} lượt đánh giá")
         elif code == "G":
             S.log(f"   mô hình {_main_name(S, 'reliant')}, đột biến từng vị trí (x{S.cfg.anchor_reps}) trên tối đa "
-                  f"{S.cfg.anchor_max_pos} dương mỗi allele của conv_test")
+                  f"{S.cfg.anchor_max_pos} dương mỗi allele của {S.cfg.primary_split}")
         elif code == "L":
             S.log(f"   mô hình {loao_model_names(S)}, mỗi allele đủ dương bị bỏ khỏi huấn luyện lần lượt")
 
@@ -259,7 +260,7 @@ def run_anchor(S):
         S.log(f"   anchor đã có {fn}, bỏ qua")
         return
     sc = S.model(_main_name(S, "reliant")).score
-    d = S.data.test_set("conv_test", S.cfg.train_neg)
+    d = S.data.test_set(S.cfg.primary_split, S.cfg.train_neg)
     TR = S.TR
     bgf = np.bincount(TR.P[TR.y == 0].ravel(), minlength=21)[:20] + 1
     bgf = bgf / bgf.sum()
@@ -308,7 +309,7 @@ def save_attention_map(S, name="hgat!reliant"):
     if getattr(m, "base", "") != "hgat":
         S.log("   không có mô hình hgat để vẽ attention")
         return
-    d = S.data.test_set("conv_test", S.cfg.train_neg)
+    d = S.data.test_set(S.cfg.primary_split, S.cfg.train_neg)
     d = d.sub(d.y == 1)
     out = []
     for a in sorted(set(d.al)):

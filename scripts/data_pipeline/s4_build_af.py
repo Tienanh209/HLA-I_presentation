@@ -36,7 +36,7 @@ def run(cfg: dict) -> pd.DataFrame:
     NEST = bool(cfg.get("NESTED_FILTER", True))
     LOG = Log()
 
-    pos = pd.read_csv(f"{D['final']}/positives_af.csv.gz", dtype={"pmids": str, "n_flank": str, "c_flank": str},
+    pos = pd.read_csv(f"{D['final']}/positives_af.csv.gz", dtype={"pmids": str, "n_flank": str, "c_flank": str, "late": bool},
                       parse_dates=["first_date"], keep_default_na=False, na_values=[""])
     pos[["n_flank", "c_flank"]] = pos[["n_flank", "c_flank"]].fillna("")
     psplit = pd.read_csv(f"{D['final']}/protein_split.csv").set_index("protein")
@@ -98,7 +98,7 @@ def run(cfg: dict) -> pd.DataFrame:
         pe = pe[~pe.peptide.isin(set(pos.peptide))]
         LOG("5d. ext_test: peptide chưa có trong dev/test chính", len(pe))
         pe = pe.assign(protein_split="test", split="ext_test", fold=-1, n_studies=1, tier_pos_min=1, resolved=False, n_records=1,
-                       is_ext=1, group_id=pe.group_id.fillna(-1).astype(int))
+                       late=False, is_ext=1, group_id=pe.group_id.fillna(-1).astype(int))
         pos = pd.concat([pos, pe[[c for c in pos.columns if c in pe.columns]]], ignore_index=True)
         pos[["n_flank", "c_flank"]] = pos[["n_flank", "c_flank"]].fillna("")
 
@@ -203,8 +203,9 @@ def run(cfg: dict) -> pd.DataFrame:
     dec["label"] = 0
     dec["pmids"], dec["n_studies"], dec["first_date"], dec["tier_pos_min"], dec["resolved"] = "", 0, pd.NaT, 0, False
     dec["n_records"] = 0
+    dec["late"] = False                                   # gán lại từ peptide dương đối chiếu bên dưới
     cols = ["peptide", "label", "neg_type", "protein_split", "protein", "group_id", "parent", "pmids", "n_studies",
-            "first_date", "tier_pos_min", "resolved", "n_flank", "c_flank", "is_ext"]
+            "first_date", "tier_pos_min", "resolved", "n_flank", "c_flank", "is_ext", "late"]
     full = pd.concat([pos[cols + ["split", "fold"]], dec[cols]], ignore_index=True)
     full = full.reset_index(drop=True)
     LOG("6. tổng dòng (dương + decoy)", len(full), reset=True)
@@ -214,6 +215,9 @@ def run(cfg: dict) -> pd.DataFrame:
     par = full.loc[d_idx, "parent"].map(sp_of.split)
     full.loc[d_idx, "split"] = par.values
     full.loc[d_idx, "fold"] = full.loc[d_idx, "parent"].map(sp_of.fold).values
+    late_of = pos.drop_duplicates("peptide").set_index("peptide").late
+    full.loc[d_idx, "late"] = full.loc[d_idx, "parent"].map(late_of).values
+    full["late"] = full.late.fillna(False).astype(bool)
     full["fold"] = full.fold.astype("int8")
     full = full.drop_duplicates(["peptide", "neg_type"])
     LOG("7. sau khử trùng", len(full))
@@ -262,9 +266,11 @@ def run(cfg: dict) -> pd.DataFrame:
         chk("ext_test: không peptide nào có trong IEDB người", not (set(ex_[ex_.label == 1].peptide) & human_pos))
         chk("ext_test: không peptide nào ở dev", not (set(ex_.peptide) & dev_pep))
     print("\nKích thước và chance AUPRC theo tập:")
-    for sp in ("dev", "conv_test", "temporal", "ext_test"):
+    for sp in ("dev", "test", "ext_test"):
         x = d[d.split == sp]
         parts = [((x.fold == 1), "dev/train"), ((x.fold == 0), "dev/val")] if sp == "dev" else [((x.index == x.index), sp)]
+        if sp == "test":
+            parts += [(~x.late, "test_pre"), (x.late, "test_post")]
         for sub, lab in parts:
             y = x[sub]
             npos = int((y.label == 1).sum())
@@ -278,7 +284,7 @@ def run(cfg: dict) -> pd.DataFrame:
             REP.append(line)
             print(line)
     REP.append("   decoy mỗi dương theo tập (mục tiêu: train " + str(KT) + ", val/test/ext " + str(KE) + "):")
-    for sp in ("dev", "conv_test", "temporal", "ext_test"):
+    for sp in ("dev", "test", "ext_test"):
         x = d[d.split == sp]
         if x.label.sum():
             REP.append(f"   {sp:<10} " + " ".join(f"{nt}: {int((x.neg_type == nt).sum()) / int(x.label.sum()):.1f}" for nt in ("N1", "N2", "N3")))

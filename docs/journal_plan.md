@@ -130,3 +130,7 @@ Công cụ ngoài (NetMHCpan, MHCflurry, MixMHCpred) cần allele, mô hình c�
 4. **Công cụ, theo thứ tự ưu tiên:** (a) MHCflurry 2.0: miễn phí, `pip`, chạy được trên Colab; lấy cả presentation score (max trên A) và điểm xử lý (không cần allele, dùng flank 5 aa của dataset); (b) NetMHCpan-4.1 hoặc 4.2: cần giấy phép học thuật DTU, bạn tự đăng ký; (c) MixMHCpred, BigMHC: tuỳ chọn; (d) MHCrank cho phần xử lý nếu có mã công khai.
 5. **Phân tích phụ (tập đã gán allele):** với dương có allele 4 chữ số (khoảng 40% peptide dương), điểm công cụ ở **đúng allele** làm cận trên "biết allele"; cho thấy mất bao nhiêu khi allele không biết.
 6. **Ràng buộc phải nêu trong bài:** công cụ ngoài có lợi thế (nhận allele); thiên lệch theo `|A|`; có thể đã thấy dữ liệu test; chỉ số theo ngưỡng không so được (ngưỡng chọn trên val của ta). Chỉ báo AUPRC, AUROC, rec@P0.9 với bootstrap theo cụm protein.
+
+### 6.9 Gộp conv_test và temporal (16/12/2026)
+- v3 chỉ có `test` (protein chưa thấy; 37.514 dương) + cờ `late`; `test_pre` / `test_post` là phần cũ / mới để phân tích độ lệch theo thời gian. Train và val vẫn chỉ giữ dữ liệu trước 2023-12-31. `ext_test` giữ riêng (nguồn ngoài IEDB, so với công cụ ngoài).
+- Mã: `Config.primary_split` ("test" cho v3, "conv_test" mặc định cho v1/v2), `configs/af_v3.yaml`.

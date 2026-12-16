@@ -25,7 +25,7 @@ from src.utils import project_path  # noqa: E402
 
 REQUIRED = ["peptide", "allele", "label", "neg_type", "split", "fold"]
 OPTIONAL = ["protein", "protein_split", "group_id", "parent", "pmids", "n_studies", "first_date", "tier_pos_min",
-            "n_flank", "c_flank", "resolved"]      # n_flank, c_flank, resolved: chỉ có ở dataset v3 allele-free
+            "n_flank", "c_flank", "resolved", "late"]      # n_flank, c_flank, resolved: chỉ có ở dataset v3 allele-free
 
 
 def parse_args():
@@ -74,7 +74,7 @@ def prepare_one(ds: str, raw_dir: Path, out_dir: Path, inventory_dir: Path) -> d
     # splits/default.json: chỉ số dòng (theo thứ tự parquet) của train / valid / từng tập test
     dev = df.split == "dev"
     splits = {"train": df.index[dev & (df.fold == 1)].tolist(), "valid": df.index[dev & (df.fold == 0)].tolist()}
-    for s in ("conv_test", "temporal", "allele_holdout", "ext_test"):
+    for s in ("conv_test", "temporal", "allele_holdout", "test", "ext_test"):
         if (df.split == s).any():
             splits[s] = df.index[df.split == s].tolist()
     (out / "splits" / "default.json").write_text(json.dumps(splits))

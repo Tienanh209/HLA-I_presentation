@@ -11,7 +11,7 @@ cần s1b hay s2. Quy trình:
      một bản ghi allele 4 chữ số);
   2. gắn protein nguồn, group_id, và 5 acid amin flank hai đầu từ protein_map (bỏ peptide 'lang thang' và không khớp proteome);
   3. chia group theo cụm protein thành train / val / test (cùng cách s3_select);
-  4. dòng dương của protein test: `conv_test` nếu first_date <= T, `temporal` nếu > T; dòng của train/val chỉ giữ first_date <= T.
+  4. protein test là MỘT tập `test`; cột `late` = first_date > T (báo cáo peptide cũ / mới riêng); dòng của train/val chỉ giữ first_date <= T.
 
 Ra (datasets/final{VERSION}/): positives_af.csv.gz, selection_af.json, splits_af.json, protein_split.csv, s3af.done.json
 """
@@ -106,11 +106,11 @@ def run(cfg: dict) -> dict:
     late = q.first_date > T
     q = q[(q.protein_split == "test") | ~late]                      # train/val chỉ giữ dữ liệu trước T
     q["split"] = "dev"
-    q.loc[(q.protein_split == "test") & ~late, "split"] = "conv_test"
-    q.loc[(q.protein_split == "test") & late, "split"] = "temporal"
+    q.loc[q.protein_split == "test", "split"] = "test"
+    q["late"] = late.reindex(q.index)
     q["fold"] = q.protein_split.map({"train": 1, "val": 0, "test": -1})
     cols = ["peptide", "length", "protein", "proteins", "group_id", "protein_split", "split", "fold", "pmids", "n_studies",
-            "first_date", "tier_pos_min", "resolved", "n_records", "n_flank", "c_flank"]
+            "first_date", "tier_pos_min", "resolved", "n_records", "n_flank", "c_flank", "late"]
     q[cols].to_csv(f"{D['final']}/positives_af.csv.gz", index=False)
 
     rep = q.groupby(["split", "length"]).size().unstack(fill_value=0)
@@ -118,8 +118,9 @@ def run(cfg: dict) -> dict:
     print(rep.to_string())
     print("\nPeptide dương theo tập x đã gán allele:")
     print(q.groupby(["split", "resolved"]).size().unstack(fill_value=0).to_string())
-    if int((q.split == "temporal").sum()) < 1000:
-        print("   CẢNH BÁO: temporal dưới 1000 peptide dương.")
+    print("\nPeptide dương của tập test, cũ / mới (late = sau T):", q[q.split == "test"].late.value_counts().to_dict())
+    if int(((q.split == "test") & q.late).sum()) < 1000:
+        print("   CẢNH BÁO: phần test mới (late) dưới 1000 peptide dương.")
 
     sel = dict(lengths=Lhs, T=str(T.date()), E=str(E.date()), seed=SEED, download_date=str(d_dl.date()),
                max_pos_tier=cfg["AF_MAX_POS_TIER"], min_ligands_per_protein=thr, max_group_proteins=cap_g,

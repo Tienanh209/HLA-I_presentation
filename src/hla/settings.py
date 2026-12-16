@@ -19,6 +19,7 @@ class Config:
     dataset: str = "hla9mer_s2"         # thư mục con của data_dir (do scripts/prepare_data.py tạo)
     data_dir: str = "data/processed"    # trên Colab train.ipynb truyền /content/data (copy_data.sh)
     run_name: str = "stage1_gpu"        # kết quả vào results/<run_name>/ ; đổi tên khi đổi dataset hoặc PLM
+    primary_split: str = "conv_test"     # tập test chính; dataset v3 allele-free: "test" (gồm cũ và mới); test_pre / test_post là phần cũ / mới
     run: list = field(default_factory=lambda: ["A", "B", "C", "E", "L"])
     seeds: list = field(default_factory=lambda: [1, 2, 3])
 
@@ -43,7 +44,7 @@ class Config:
     emb_dir: str = "/content/emb_cache"  # embedding đã tính (ổ cục bộ cho nhanh)
     cache_rows: int | None = 100_000     # số hàng dev vào pool cố định. None = không giới hạn.
                                          # NEG_RATIO 10 -> 20 nên nâng 50k -> 100k để giữ số dương trong pool gần như cũ
-    cache_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout", "ext_test"])   # ext_test chỉ có ở dataset v2
+    cache_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout", "test", "ext_test"])   # ext_test chỉ có ở dataset v2
     cache_negs: list | None = None       # None = chỉ train_neg. D cần ["N1","N2","N3"]
 
     # ---- kiến trúc ----

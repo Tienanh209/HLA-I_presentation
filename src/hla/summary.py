@@ -13,7 +13,7 @@ TITLES = [("A", "A: ablation 2x2, đầu vào x classifier"), ("B", "B: encoder 
 def tune_table(S, R):
     """T: mỗi dòng một cấu hình siêu tham số của main, tách theo chế độ allele (reliant | free). Chọn theo AUPRC VALIDATION
     (cột val), không theo test. Chỉ đổi MỘT tham số mỗi lần quanh mặc định, nên không thấy tương tác giữa các tham số."""
-    t = R[(R.exp == "T") & (R.test_set == f"conv_test|{S.cfg.train_neg}")].copy()
+    t = R[(R.exp == "T") & (R.test_set == f"{S.cfg.primary_split}|{S.cfg.train_neg}")].copy()
     if t.empty:
         return
     t["allele"] = t.model.map(lambda m: "free" if "!free" in m else "reliant" if "!reliant" in m else "id" if "!id" in m else "")
@@ -72,7 +72,7 @@ def summarize(S):
     log(T.round(3).to_string(index=False))
 
     # chênh reliant - free ở từng mô hình (câu hỏi của S2), trên conv_test
-    G = T[T.test_set == f"conv_test|{cfg.train_neg}"].copy()
+    G = T[T.test_set == f"{cfg.primary_split}|{cfg.train_neg}"].copy()
     G["amode"] = np.where(G.model.str.contains("!free", regex=False), "free",
                           np.where(G.model.str.contains("!reliant", regex=False), "reliant", ""))
     G = G[G.amode != ""]

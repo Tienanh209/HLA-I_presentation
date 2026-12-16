@@ -69,7 +69,7 @@ class Data:
         import pyarrow.parquet as pq
         hdr = pq.ParquetFile(path).schema.names
         self.has_study = "pmids" in hdr and "parent" in hdr
-        extra = [c for c in ("pmids", "parent", "protein", "protein_split") if c in hdr]
+        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late") if c in hdr]
         df = pd.read_parquet(path, columns=["peptide", "allele", "label", "neg_type", "split", "fold"] + extra)
         if self.has_study:
             # nghiên cứu nguồn của mỗi hàng: dương lấy từ pmids; decoy thừa hưởng từ peptide dương mà nó đối chiếu
@@ -176,10 +176,12 @@ class Data:
         return Dataset(d.peptide.values, d.allele.values, d.label.values.astype(np.int8),
                        encode(list(d.peptide.values), L), aid, self.ps_arr[aid])
 
-    def get(self, splits, neg, *, fold_in=None, fold_not=None, cap=None, held=None, seed=0):
+    def get(self, splits, neg, *, fold_in=None, fold_not=None, cap=None, held=None, seed=0, late=None):
         d = self.df[self.df.split.isin(splits) & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
         if held is not None:
             d = d[d.sheld == held]
+        if late is not None:
+            d = d[d.late.astype(bool) == late]
         if fold_in is not None:
             d = d[d.fold.isin(fold_in)]
         if fold_not is not None:
@@ -205,6 +207,8 @@ class Data:
                 seen = set(self.df.peptide[(self.df.split == "dev") & ~self.df.sheld & (self.df.label == 1)])
                 d = self.df[(self.df.split == "dev") & self.df.sheld & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
                 self._cache[key] = self._dataset(d[~d.peptide.isin(seen)])
+            elif split in ("test_pre", "test_post"):                  # dataset v3: phần cũ / mới (cột late) của tập test
+                self._cache[key] = self.get(["test"], neg, late=(split == "test_post"))
             else:
                 self._cache[key] = self.get([split], neg)
         return self._cache[key]
