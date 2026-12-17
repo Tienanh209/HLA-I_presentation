@@ -94,6 +94,7 @@ class Config:
 
     # ---- K: so với công cụ đã công bố (src/hla/baselines.py) ----
     k_splits: list = field(default_factory=lambda: ["conv_test", "temporal", "allele_holdout"])   # tập test dùng cho K
+    k_negs: list | None = None           # None = chỉ [train_neg]; allele-free v3: ["N1", "N2"]
 
     tune_alleles: list = field(default_factory=lambda: ["reliant", "free"])   # T: quét ở các chế độ allele nào
 
@@ -151,10 +152,10 @@ class Config:
             bad = [t for t in list(self.r_tests) + [x for x in self.var_train if "N3" in x] if "N3" in t]
             assert not bad, "ctx_dir loại N3 (không có vị trí trong protein): bỏ N3 khỏi r_tests và var_train"
         if self.var_input:
-            ok = ("C", "F", "R", "T")
+            ok = ("C", "F", "K", "R", "T")
             bad = [e for e in self.run if e not in ok]
             assert not bad, (f"đầu vào độ dài biến thiên (lengths={self.lengths}, var_input) chỉ chạy được {ok}; không chạy {bad} "
-                             f"(A, B cần PLM theo 9 vị trí; D, E, G, H, K, L cần mạng cũ hoặc allele)")
+                             f"(A, B cần PLM theo 9 vị trí; D, E, G, H, L cần mạng cũ hoặc allele)")
             assert self.main in ("gine", "vgat"), f"var_input: main phải là gine hoặc vgat (đang {self.main})"
             assert self.main_input == "onehot", "var_input: chưa có PLM cho độ dài biến thiên, đặt main_input=onehot"
             assert not ("T" in self.run and "reliant" in self.tune_alleles), "var_input: T chỉ có !free, đặt tune_alleles=['free']"

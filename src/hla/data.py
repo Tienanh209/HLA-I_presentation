@@ -272,19 +272,24 @@ class Data:
                 self.get(["dev"], neg, fold_in=[0], cap=100_000, held=held, seed=seed))
         return self._cache[key]
 
+    def test_df(self, split, neg):
+        """DataFrame của tập test (cùng thứ tự hàng với test_set), giữ đủ cột như n_flank, c_flank."""
+        if split == "study_holdout":
+            seen = set(self.df.peptide[(self.df.split == "dev") & ~self.df.sheld & (self.df.label == 1)])
+            d = self.df[(self.df.split == "dev") & self.df.sheld & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
+            d = d[~d.peptide.isin(seen)]
+        elif split in ("test_pre", "test_post"):                  # dataset v3: phần cũ / mới (cột late) của tập test
+            d = self.df[(self.df.split == "test") & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
+            d = d[d.late.astype(bool) == (split == "test_post")]
+        elif split in ("ext_novel", "ext_known"):                 # dataset v3: ngoài IEDB hoàn toàn mới / đã có trong IEDB (cột ext_known)
+            d = self.df[(self.df.split == "ext_test") & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
+            d = d[d.ext_known.astype(bool) == (split == "ext_known")]
+        else:
+            d = self.df[(self.df.split == split) & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
+        return d.reset_index(drop=True)
+
     def test_set(self, split, neg):
         key = ("test", split, neg)
         if key not in self._cache:
-            if split == "study_holdout":
-                # dev của các nghiên cứu bị giữ lại, bỏ peptide đã xuất hiện ở nghiên cứu còn lại
-                seen = set(self.df.peptide[(self.df.split == "dev") & ~self.df.sheld & (self.df.label == 1)])
-                d = self.df[(self.df.split == "dev") & self.df.sheld & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
-                self._cache[key] = self._dataset(d[~d.peptide.isin(seen)])
-            elif split in ("test_pre", "test_post"):                  # dataset v3: phần cũ / mới (cột late) của tập test
-                self._cache[key] = self.get(["test"], neg, late=(split == "test_post"))
-            elif split in ("ext_novel", "ext_known"):                 # dataset v3: ngoài IEDB hoàn toàn mới / đã có trong IEDB (cột ext_known)
-                d = self.df[(self.df.split == "ext_test") & ((self.df.neg_type == "pos") | (self.df.neg_type == neg))]
-                self._cache[key] = self._dataset(d[d.ext_known.astype(bool) == (split == "ext_known")])
-            else:
-                self._cache[key] = self.get([split], neg)
+            self._cache[key] = self._dataset(self.test_df(split, neg))
         return self._cache[key]

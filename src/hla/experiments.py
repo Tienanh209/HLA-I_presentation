@@ -207,7 +207,9 @@ def jobs_R(S) -> Iterator[Job]:
 
 def jobs_K(S) -> Iterator[Job]:
     """K: main (allele-reliant, pan-allele nên so được với công cụ ngoài) trên các tập test của k_splits.
-    Điểm công cụ ngoài được nhập riêng bởi baselines.import_scores."""
+    Điểm công cụ ngoài được nhập riêng bởi baselines.import_scores. Với var_input (allele-free), chỉ nhập điểm ngoài."""
+    if S.cfg.var_input:
+        return
     for split in S.cfg.k_splits:
         yield Job("K", _main_name(S, "reliant"), split, S.cfg.train_neg, True)
 
