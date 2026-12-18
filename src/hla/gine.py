@@ -25,7 +25,7 @@ import torch.nn.functional as F
 from .data import LMAX, NFL, PAD
 from .nets import GATLayer
 
-VAR_KINDS = ("gine", "vgat")
+VAR_KINDS = ("gine", "vgat", "egat")
 N_NODES = LMAX + 2 * NFL + 1          # 22: 11 core, 5 flank N, 5 flank C, 1 toàn cục
 N_OFF = 33                            # hiệu vị trí kẹp vào [-16, 16]
 
@@ -43,6 +43,39 @@ class GINELayer(nn.Module):
         m = F.relu(h.unsqueeze(1) + e)                       # nút nguồn j: h[:, None, j, :]
         agg = torch.einsum("bij,bijd->bid", adj.to(m.dtype), m)
         return self.ln(h + self.mlp((1 + self.eps) * h + agg))
+
+
+class EGATLayer(nn.Module):
+    """Edge-Aware GATv2: giống GATLayer(v2=True) nhưng đưa đặc trưng cạnh e_ij (loại nút + hiệu vị trí)
+    vào cả điểm attention (W_d h_i + W_s h_j + e_ij) lẫn giá trị thông điệp (W_s h_j + e_v_ij)."""
+
+    def __init__(self, dm, heads, drop=0.1, ffn_mult=2):
+        super().__init__()
+        assert dm % heads == 0
+        self.h, self.dk = heads, dm // heads
+        self.W = nn.Linear(dm, dm, bias=False)
+        self.Wd = nn.Linear(dm, dm, bias=False)
+        self.edge = nn.Embedding(16 * N_OFF, dm)
+        self.edge_v = nn.Embedding(16 * N_OFF, dm)
+        nn.init.normal_(self.edge.weight, std=0.02)
+        nn.init.normal_(self.edge_v.weight, std=0.02)
+        self.a = nn.Parameter(torch.randn(heads, self.dk) * 0.1)
+        self.ln, self.ln2, self.drop = nn.LayerNorm(dm), nn.LayerNorm(dm), nn.Dropout(drop)
+        self.ff = nn.Sequential(nn.Linear(dm, ffn_mult * dm), nn.ReLU(), nn.Linear(ffn_mult * dm, dm))
+
+    def forward(self, x, mask, eidx):
+        B, N, _ = x.shape
+        z = self.W(x).view(B, N, self.h, self.dk)
+        zd = self.Wd(x).view(B, N, self.h, self.dk)
+        ek = self.edge(eidx).view(B, N, N, self.h, self.dk)
+        ev = self.edge_v(eidx).view(B, N, N, self.h, self.dk)
+        s = F.leaky_relu(zd.unsqueeze(2) + z.unsqueeze(1) + ek, 0.2)
+        e = torch.einsum("bijhd,hd->bhij", s, self.a)
+        m = mask.view(1, 1, N, N) if mask.dim() == 2 else mask.unsqueeze(1)
+        al = self.drop(torch.softmax(e.masked_fill(~m, float("-inf")), -1))
+        out = torch.einsum("bhij,bijhd->bihd", al, z.unsqueeze(1) + ev).reshape(B, N, -1)
+        x = self.ln(x + out)
+        return self.ln2(x + self.ff(x))
 
 
 class VarGraphNet(nn.Module):
@@ -68,6 +101,10 @@ class VarGraphNet(nn.Module):
         self.ctx_table = None                                 # tensor (R, ctx_dim) trên thiết bị, gán từ ngoài (dùng chung giữa các mô hình)
         if kind == "gine":
             self.layers = nn.ModuleList([GINELayer(dm, ffn_mult, gat_drop) for _ in range(layers)])
+        elif kind == "egat":
+            if dm % heads:
+                raise ValueError(f"dmodel {dm} không chia hết cho heads {heads}")
+            self.layers = nn.ModuleList([EGATLayer(dm, heads, gat_drop, ffn_mult=ffn_mult) for _ in range(layers)])
         else:
             if dm % heads:
                 raise ValueError(f"dmodel {dm} không chia hết cho heads {heads}")
@@ -111,7 +148,7 @@ class VarGraphNet(nn.Module):
         adj = valid[:, :, None] & valid[:, None, :] & self.struct[None]
         h = h * valid.unsqueeze(-1)
 
-        if self.kind == "gine":
+        if self.kind in ("gine", "egat"):
             if self.edge_on:
                 s = torch.arange(NFL, device=dev)
                 coord = torch.cat([ar[None].expand(B, -1), (s - NFL)[None].expand(B, -1),
@@ -120,8 +157,13 @@ class VarGraphNet(nn.Module):
                 eidx = self.tpair[None] + r
             else:
                 eidx = torch.zeros(B, N_NODES, N_NODES, dtype=torch.long, device=dev)
-            for layer in self.layers:
-                h = layer(h, adj, eidx) * valid.unsqueeze(-1)
+            if self.kind == "gine":
+                for layer in self.layers:
+                    h = layer(h, adj, eidx) * valid.unsqueeze(-1)
+            else:
+                mask = adj | self.eye[None]                                   # EGAT cần tự nối để hàng không rỗng
+                for layer in self.layers:
+                    h = layer(h, mask, eidx) * valid.unsqueeze(-1)
         else:
             mask = adj | self.eye[None]                                       # GATv2 cần tự nối để hàng không rỗng
             for layer in self.layers:

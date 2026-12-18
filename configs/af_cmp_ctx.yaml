@@ -1,0 +1,25 @@
+# So sánh 10 epoch (hla_af_v3, 8-11-mer): GATv2 (vgat) vs Edge-Aware GATv2 (egat),
+# trên one-hot và ESM C 600M nhúng NGUYÊN CHUỖI protein rồi mới cắt (#ctx).
+dataset: hla_af_v3
+data_dir: data/processed
+primary_split: test
+ctx_dir: ctx
+lengths: [8, 9, 10, 11]
+run: [C]
+seeds: [1]
+main: vgat
+main_input: onehot
+var_train: [r5N1, r5N2]
+r_tests: [N1, N2]
+var_models: ["vgat!free", "egat!free", "vgat!free#ctx", "egat!free#ctx"]
+r_by_type: true
+r_ratios: [1, 5]
+epochs: 10
+batch: 1024
+lr: 0.002
+dmodel: 64
+gat_layers: 3
+heads: 4
+cache_rows: null
+n_boot: 200
+tune_alleles: [free]

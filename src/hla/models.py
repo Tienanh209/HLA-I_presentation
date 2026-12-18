@@ -225,7 +225,7 @@ class Session:
         model.eval()
         n, out = len(ins[0]), []
         with torch.no_grad():
-            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
+            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat", "egat") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
             for i in range(0, n, bs):
                 xb = [t[i:i + bs].to(self.dev) for t in ins]
                 xb = [t.float() if t.dtype == torch.float16 else t for t in xb]
@@ -278,7 +278,9 @@ class Session:
         elif re.fullmatch(r"r\d+(N[123])*", sp.neg):   # @r5 = 1:5 trộn N1+N2+N3; @r5N2 = 1:5 chỉ N2 (thí nghiệm R)
             m = re.fullmatch(r"r(\d+)((?:N[123])*)", sp.neg)
             types = re.findall(r"N[123]", m.group(2)) or ["N1", "N2", "N3"]
-            TR, VA = self.data.train_ratio(int(m.group(1)), types, self.seed), self.VA
+            va_neg = types[0] if len(types) == 1 else self.cfg.train_neg
+            VA = self.VA if va_neg == self.cfg.train_neg else self.data.train_val(va_neg, self.seed)[1]
+            TR = self.data.train_ratio(int(m.group(1)), types, self.seed)
         else:
             TR, VA = self.data.train_val(sp.neg, self.seed)
         tag = sp.plm or None

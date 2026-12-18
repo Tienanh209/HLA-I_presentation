@@ -32,7 +32,7 @@ import torch.nn.functional as F
 
 from .data import L
 
-NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat")
+NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat", "egat")
 # gine, vgat: mạng độ dài biến thiên (src/hla/gine.py), không nằm trong PeptideNet
 GRAPH_V2 = {"gatv2": "gat", "hgatv2": "hgat"}    # kind GATv2 -> kind nền (chú ý convnextv2 KHÔNG thuộc nhóm này)
 ALLELE_MODES = ("none", "id", "pseudo")

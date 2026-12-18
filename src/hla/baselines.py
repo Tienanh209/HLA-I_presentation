@@ -161,17 +161,25 @@ def mhcflurry_scores_af(cfg, alleles=A12_SUPERTYPES, tag="a12", chunk_size=50_00
     ap_arr = np.empty(n_u, dtype=np.float32)
     pr_arr = np.empty(n_u, dtype=np.float32)
     al_list = list(alleles)
+    al_arg = al_list if len(al_list) <= 6 else {f"g{j}": al_list[j:j + 6] for j in range(0, len(al_list), 6)}
     for i in range(0, n_u, chunk_size):
         chunk = uniq[i:i + chunk_size]
         peps = [c[0] for c in chunk]
         nfs = [c[1] for c in chunk]
         cfs = [c[2] for c in chunk]
-        r = pred.predict(peptides=peps, n_flanks=nfs, c_flanks=cfs, alleles=al_list, verbose=0)
-        if "peptide_num" in r:
-            r = r.sort_values("peptide_num")
-        assert len(r) == len(chunk), f"MHCflurry trả {len(r)} hàng, kỳ vọng {len(chunk)}"
-        ap_arr[i:i + len(chunk)] = r["processing_score"].to_numpy(dtype=np.float32)
-        pr_arr[i:i + len(chunk)] = r["presentation_score"].to_numpy(dtype=np.float32)
+        r = pred.predict(peptides=peps, n_flanks=nfs, c_flanks=cfs, alleles=al_arg, verbose=0)
+        if isinstance(al_arg, dict):
+            g = r.groupby("peptide_num", sort=True)
+            ap_vals = g["processing_score"].first().to_numpy(dtype=np.float32)
+            pr_vals = g["presentation_score"].max().to_numpy(dtype=np.float32)
+        else:
+            if "peptide_num" in r:
+                r = r.sort_values("peptide_num")
+            ap_vals = r["processing_score"].to_numpy(dtype=np.float32)
+            pr_vals = r["presentation_score"].to_numpy(dtype=np.float32)
+        assert len(ap_vals) == len(chunk), f"MHCflurry trả {len(ap_vals)} hàng, kỳ vọng {len(chunk)}"
+        ap_arr[i:i + len(chunk)] = ap_vals
+        pr_arr[i:i + len(chunk)] = pr_vals
         done = min(i + chunk_size, n_u)
         log(f"      [{done:,}/{n_u:,}] ({time.time() - t0:.0f}s)")
 
@@ -235,21 +243,26 @@ def transhla_scores(cfg, model_id="SkywalkerLu/TransHLA_I", tokenizer_id="facebo
 
     cache = cfg.hf_cache if os.path.isdir(os.path.dirname(cfg.hf_cache) or ".") else None
     tokenizer = AutoTokenizer.from_pretrained(tokenizer_id, cache_dir=cache)
-    model = AutoModel.from_pretrained(model_id, trust_remote_code=True, cache_dir=cache).to(dev)
+    model = AutoModel.from_pretrained(model_id, trust_remote_code=True, low_cpu_mem_usage=False, cache_dir=cache).to(dev)
     model.eval()
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 1
 
     scores = np.empty(n_u, dtype=np.float32)
+    use_bf16 = dev.type == "cuda" and torch.cuda.is_bf16_supported()
     with torch.no_grad():
         for i in range(0, n_u, batch_size):
             batch = uniq[i:i + batch_size]
             ids = tokenizer(batch, add_special_tokens=True)["input_ids"]
             padded = [seq[:max_len] + [pad_id] * max(0, max_len - len(seq)) for seq in ids]
             x = torch.tensor(padded, dtype=torch.long, device=dev)
-            probs = _extract_transhla_probs(model(x))
+            if use_bf16:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    probs = _extract_transhla_probs(model(x))
+            else:
+                probs = _extract_transhla_probs(model(x))
             scores[i:i + len(batch)] = probs
             if i == 0:
-                log(f"      batch đầu: min={probs.min():.4f}, mean={probs.mean():.4f}, max={probs.max():.4f}")
+                log(f"      batch đầu (bf16={use_bf16}): min={probs.min():.4f}, mean={probs.mean():.4f}, max={probs.max():.4f}")
             done = min(i + batch_size, n_u)
             if done == n_u or (done // batch_size) % 200 == 0:
                 log(f"      [{done:,}/{n_u:,}] ({time.time() - t0:.0f}s)")

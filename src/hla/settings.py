@@ -140,7 +140,7 @@ class Config:
         bad = [e for e in self.run if e not in ALL_EXPERIMENTS]
         assert not bad, f"thí nghiệm lạ {bad}; hợp lệ: {ALL_EXPERIMENTS}"
         assert self.train_neg in ("N1", "N2", "N3"), f"train_neg lạ: {self.train_neg}"
-        assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat"), f"main lạ: {self.main}"
+        assert self.main in ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat", "egat"), f"main lạ: {self.main}"
         assert self.main_input in ("onehot", "plm"), f"main_input lạ: {self.main_input}"
         assert self.lengths and set(self.lengths) <= {8, 9, 10, 11}, f"lengths={self.lengths}: chỉ nhận tập con của 8..11"
         if isinstance(self.var_train, str):
@@ -156,7 +156,7 @@ class Config:
             bad = [e for e in self.run if e not in ok]
             assert not bad, (f"đầu vào độ dài biến thiên (lengths={self.lengths}, var_input) chỉ chạy được {ok}; không chạy {bad} "
                              f"(A, B cần PLM theo 9 vị trí; D, E, G, H, L cần mạng cũ hoặc allele)")
-            assert self.main in ("gine", "vgat"), f"var_input: main phải là gine hoặc vgat (đang {self.main})"
+            assert self.main in ("gine", "vgat", "egat"), f"var_input: main phải là gine, vgat hoặc egat (đang {self.main})"
             assert self.main_input == "onehot", "var_input: chưa có PLM cho độ dài biến thiên, đặt main_input=onehot"
             assert not ("T" in self.run and "reliant" in self.tune_alleles), "var_input: T chỉ có !free, đặt tune_alleles=['free']"
         assert self.dmodel % self.heads == 0, "dmodel phải chia hết cho heads"
