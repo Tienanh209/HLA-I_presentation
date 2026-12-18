@@ -38,8 +38,10 @@ class GINELayer(nn.Module):
         self.mlp = nn.Sequential(nn.Linear(dm, ffn_mult * dm), nn.ReLU(), nn.Dropout(drop), nn.Linear(ffn_mult * dm, dm))
         self.ln = nn.LayerNorm(dm)
 
-    def forward(self, h, adj, eidx):
+    def forward(self, h, adj, eidx, ef=None):
         e = self.edge(eidx)                                  # (B, i, j, dm)
+        if ef is not None:
+            e = e + ef
         m = F.relu(h.unsqueeze(1) + e)                       # nút nguồn j: h[:, None, j, :]
         agg = torch.einsum("bij,bijd->bid", adj.to(m.dtype), m)
         return self.ln(h + self.mlp((1 + self.eps) * h + agg))
@@ -190,7 +192,7 @@ class VarGraphNet(nn.Module):
 
         if self.kind == "gine":
             for layer in self.layers:
-                h = layer(h, adj, eidx) * valid.unsqueeze(-1)
+                h = layer(h, adj, eidx, ef=ef_edge) * valid.unsqueeze(-1)
         elif self.kind == "egat":
             mask = adj | self.eye[None]
             for layer in self.layers:

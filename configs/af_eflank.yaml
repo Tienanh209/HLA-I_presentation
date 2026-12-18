@@ -12,7 +12,7 @@ main: vgat
 main_input: onehot
 var_train: [r5N1, r5N2]
 r_tests: [N1, N2]
-var_models: ["vgat1!free#ctx", "vgat1!free#ctx~eflank=1", "vgat!free#ctx~eflank=1", "egat!free#ctx~eflank=1"]
+var_models: ["vgat1!free#ctx", "vgat1!free#ctx~eflank=1", "vgat!free#ctx~eflank=1", "gine!free#ctx", "gine!free#ctx~eflank=1", "egat!free#ctx~eflank=1"]
 r_by_type: true
 r_ratios: [1, 5]
 epochs: 10
