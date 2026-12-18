@@ -88,6 +88,8 @@ def main():
     mid = PLM_IDS.get(a.model, a.model)
     off = 0 if "prot_t5" in mid else 1
     amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    if "prot_t5" in mid:
+        mod = mod.to(amp_dtype if amp_dtype == torch.bfloat16 else torch.float32)
     for p_ in mod.parameters():
         p_.requires_grad_(False)
 
