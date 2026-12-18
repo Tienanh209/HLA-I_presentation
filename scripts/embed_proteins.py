@@ -10,6 +10,8 @@ nhau (lề 64) và ghép lại bằng phần giữa của mỗi khối. Chạy l
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -50,6 +52,7 @@ def fake_embed(seq, dim):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ctx_dir", required=True)
+    ap.add_argument("--out_dir", default=None, help="thư mục ghi ctx_emb.npy + pca.npz (mặc định: ghi đè vào ctx_dir)")
     ap.add_argument("--model", default="esmc600m")
     ap.add_argument("--dim", type=int, default=128)
     ap.add_argument("--hf_cache", default="/content/hf")
@@ -58,11 +61,15 @@ def main():
     ap.add_argument("--fake", action="store_true")
     a = ap.parse_args()
     d = Path(a.ctx_dir)
+    out = Path(a.out_dir) if a.out_dir else d
+    out.mkdir(parents=True, exist_ok=True)
+    if out != d and not (out / "ctx_start.npy").exists() and (d / "ctx_start.npy").exists():
+        shutil.copy2(d / "ctx_start.npy", out / "ctx_start.npy")
     offs = json.load(open(d / "ctx_proteins.json"))
     seqs = read_fasta(d / "ctx_proteins.fasta")
     total = sum(v[1] for v in offs.values())
-    print(f"{len(seqs):,} protein, {total:,} residue", flush=True)
-    out_tmp = d / "ctx_emb.tmp.npy"
+    print(f"[{a.model}] {len(seqs):,} protein, {total:,} residue -> {out}", flush=True)
+    out_tmp = out / "ctx_emb.tmp.npy"
     arr = np.lib.format.open_memmap(out_tmp, mode="w+", dtype=np.float16, shape=(total, a.dim))
 
     if a.fake:
@@ -70,26 +77,47 @@ def main():
             o = offs[p][0]
             arr[o:o + len(s)] = fake_embed(s, a.dim)
         arr.flush()
-        os.replace(out_tmp, d / "ctx_emb.npy")
+        os.replace(out_tmp, out / "ctx_emb.npy")
         print("xong (embedding giả)")
         return
 
-    from src.hla.plm import PLMStore
+    from src.hla.plm import PLM_IDS, PLMStore
     dev = torch.device("cuda")
     store = PLMStore(SimpleNamespace(hf_cache=a.hf_cache, emb_dir="/content/emb_cache"), dev, [])
-    tok, mod, _ = store._load(a.model)
+    tok, mod, spaced = store._load(a.model)
+    mid = PLM_IDS.get(a.model, a.model)
+    off = 0 if "prot_t5" in mid else 1
+    amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     for p_ in mod.parameters():
         p_.requires_grad_(False)
 
+    def _tokenize(cs):
+        if spaced:
+            cs = [re.sub(r"[UZOB]", "X", c) for c in cs]
+        if isinstance(tok, tuple):
+            if tok[0] == "t5":
+                sp = tok[1]
+                rows = [sp.encode(" ".join(c)) + [sp.eos_id()] for c in cs]
+                pad = sp.pad_id() if sp.pad_id() >= 0 else 0
+            else:
+                v = tok[1]
+                cls, sep, unk, pad = v.get("[CLS]", 2), v.get("[SEP]", 3), v.get("[UNK]", 1), v.get("[PAD]", 0)
+                rows = [[cls] + [v.get(ch, unk) for ch in c] + [sep] for c in cs]
+            ml = max(len(r) for r in rows)
+            ids = torch.tensor([r + [pad] * (ml - len(r)) for r in rows], dtype=torch.long, device=dev)
+            mask = torch.tensor([[1] * len(r) + [0] * (ml - len(r)) for r in rows], dtype=torch.long, device=dev)
+            return {"input_ids": ids, "attention_mask": mask}
+        return tok([" ".join(c) for c in cs] if spaced else cs, return_tensors="pt", padding=True).to(dev)
+
     def run(batch):
-        """batch: [(prot, seq_chunk)] -> list mảng (len, H) float32 trên GPU (fp16 autocast, quay về fp32 nếu NaN)."""
-        tk = tok([c for _, c in batch], return_tensors="pt", padding=True).to(dev)
+        """batch: [(prot, seq_chunk)] -> list mảng (len, H) float32 trên GPU (bf16/fp16 autocast, quay về fp32 nếu NaN)."""
+        tk = _tokenize([c for _, c in batch])
         for amp in (True, False):
-            with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, enabled=amp):
+            with torch.no_grad(), torch.autocast("cuda", dtype=amp_dtype, enabled=amp):
                 h = mod(**tk).last_hidden_state.float()
             if torch.isfinite(h).all():
                 break
-        return [h[i, 1:1 + len(c)] for i, (_, c) in enumerate(batch)]
+        return [h[i, off:off + len(c)] for i, (_, c) in enumerate(batch)]
 
     items = []                                                         # (prot, s, e, lo, hi)
     for p, s in seqs.items():
@@ -124,7 +152,7 @@ def main():
     comps = V[:, -a.dim:].flip(1)                                       # (H, dim): trục có phương sai lớn nhất trước
     ratio = float(ev[-a.dim:].sum() / ev.sum())
     print(f"PCA: {len(X):,} residue mẫu, H={X.shape[1]}, {a.dim} chiều giữ {ratio:.3f} phương sai", flush=True)
-    np.savez(d / "pca.npz", mean=mean.cpu().numpy(), comps=comps.cpu().numpy(), explained=ratio)
+    np.savez(out / "pca.npz", mean=mean.cpu().numpy(), comps=comps.cpu().numpy(), explained=ratio)
     del X, Xc, feats
 
     # ---- nhúng toàn bộ ----
@@ -142,8 +170,8 @@ def main():
     arr.flush()
     ok = np.isfinite(np.asarray(arr[::997])).all()
     assert ok, "embedding có NaN/inf"
-    os.replace(out_tmp, d / "ctx_emb.npy")
-    print(f"xong: {total:,} residue x {a.dim} -> {d / 'ctx_emb.npy'} ({(time.time() - t0) / 60:.1f} phút)")
+    os.replace(out_tmp, out / "ctx_emb.npy")
+    print(f"xong: {total:,} residue x {a.dim} -> {out / 'ctx_emb.npy'} ({(time.time() - t0) / 60:.1f} phút)")
 
 
 if __name__ == "__main__":

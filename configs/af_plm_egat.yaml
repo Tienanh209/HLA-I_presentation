@@ -1,0 +1,27 @@
+# So sánh các PLM (ESM-2 650M, ProtT5, ProtBert/ProtTrans) với cách nhúng nguyên chuỗi protein rồi mới cắt
+# trên classifier đã chốt: EGAT + flank đưa vào cạnh (egat!free#ctx~eflank=1), 10 epoch.
+# (ESM C 600M đã có sẵn trong results/af_eflank/summary.csv.)
+# Chạy bằng --set ctx_dir=ctx_650M --run_name af_plm_esm2_650m (tương tự ctx_prott5, ctx_protbert).
+dataset: hla_af_v3
+data_dir: data/processed
+primary_split: test
+ctx_dir: ctx_650M
+lengths: [8, 9, 10, 11]
+run: [C]
+seeds: [1]
+main: egat
+main_input: onehot
+var_train: [r5N1, r5N2]
+r_tests: [N1, N2]
+var_models: ["egat!free#ctx~eflank=1"]
+r_by_type: true
+r_ratios: [1, 5]
+epochs: 10
+batch: 1024
+lr: 0.002
+dmodel: 64
+gat_layers: 3
+heads: 4
+cache_rows: null
+n_boot: 200
+tune_alleles: [free]
