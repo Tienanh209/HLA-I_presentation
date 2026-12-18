@@ -32,7 +32,7 @@ import torch.nn.functional as F
 
 from .data import L
 
-NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat", "egat")
+NET_KINDS = ("cnn", "mcnn", "bilstm", "gat", "hgat", "gatv2", "hgatv2", "convnext", "convnextv2", "gine", "vgat", "vgat1", "egat")
 # gine, vgat: mạng độ dài biến thiên (src/hla/gine.py), không nằm trong PeptideNet
 GRAPH_V2 = {"gatv2": "gat", "hgatv2": "hgat"}    # kind GATv2 -> kind nền (chú ý convnextv2 KHÔNG thuộc nhóm này)
 ALLELE_MODES = ("none", "id", "pseudo")
@@ -58,7 +58,7 @@ class GATLayer(nn.Module):
         self.ff = nn.Sequential(nn.Linear(dm, ffn_mult * dm), nn.ReLU(), nn.Linear(ffn_mult * dm, dm))
         self.keep, self.attn = False, None
 
-    def forward(self, x, mask):
+    def forward(self, x, mask, edge_bias=None):
         B, N, _ = x.shape
         z = self.W(x).view(B, N, self.h, self.dk)
         if self.v2:
@@ -69,6 +69,8 @@ class GATLayer(nn.Module):
             es = (z * self.a_src).sum(-1).permute(0, 2, 1)    # (B,h,N) nút nguồn j
             ed = (z * self.a_dst).sum(-1).permute(0, 2, 1)    # (B,h,N) nút đích i
             e = F.leaky_relu(ed.unsqueeze(-1) + es.unsqueeze(-2), 0.2)
+        if edge_bias is not None:
+            e = e + edge_bias                                                # (B,h,N,N) thiên lệch cạnh (vd. flank đưa vào cạnh)
         m = mask.view(1, 1, N, N) if mask.dim() == 2 else mask.unsqueeze(1)      # (N,N) chung, hoặc (B,N,N) theo mẫu
         e = e.masked_fill(~m, float("-inf"))
         al = torch.softmax(e, -1)

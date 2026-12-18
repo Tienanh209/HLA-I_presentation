@@ -41,7 +41,7 @@ AMODE = {"free": "none", "reliant": "pseudo", "id": "id"}
 HP_NET = {"layers": "layers", "heads": "heads", "dmodel": "dm", "window": "window", "gat_dropout": "gat_drop",
           "ffn_mult": "ffn_mult", "head_hidden": "hid", "head_dropout": "head_drop", "embed_dim": "d"}
 HP_TRAIN = ("lr", "batch", "epochs", "weight_decay")
-HP_VAR = ("flank", "edge")        # chỉ cho gine / vgat (src/hla/gine.py): flank=0|1, edge=0|1
+HP_VAR = ("flank", "edge", "eflank")        # chỉ cho gine / vgat / vgat1 / egat (src/hla/gine.py)
 HP_KEYS = set(HP_NET) | set(HP_TRAIN) | set(HP_VAR)
 
 
@@ -183,9 +183,10 @@ class Session:
         if kw["dm"] % kw["heads"]:
             raise ValueError(f"dmodel {kw['dm']} không chia hết cho heads {kw['heads']}")
         if kind in VAR_KINDS:
-            net = VarGraphNet(kind, mode, flank=hp.get("flank", 0), edge=hp.get("edge", 1), dm=kw["dm"], layers=kw["layers"],
-                              heads=kw["heads"], hid=kw["hid"], head_drop=kw["head_drop"], gat_drop=kw["gat_drop"],
-                              ffn_mult=kw["ffn_mult"], ctx=ctx, ctx_dim=(self._ctx_tensor().shape[1] if ctx else 128))
+            net = VarGraphNet(kind, mode, flank=hp.get("flank", 0), edge=hp.get("edge", 1), eflank=hp.get("eflank", 0),
+                              dm=kw["dm"], layers=kw["layers"], heads=kw["heads"], hid=kw["hid"],
+                              head_drop=kw["head_drop"], gat_drop=kw["gat_drop"], ffn_mult=kw["ffn_mult"],
+                              ctx=ctx, ctx_dim=(self._ctx_tensor().shape[1] if ctx else 128))
             if ctx:
                 net.ctx_table = self._ctx_tensor()
             return net
@@ -225,7 +226,7 @@ class Session:
         model.eval()
         n, out = len(ins[0]), []
         with torch.no_grad():
-            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat", "egat") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
+            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat", "vgat1", "egat") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
             for i in range(0, n, bs):
                 xb = [t[i:i + bs].to(self.dev) for t in ins]
                 xb = [t.float() if t.dtype == torch.float16 else t for t in xb]

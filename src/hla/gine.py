@@ -25,7 +25,7 @@ import torch.nn.functional as F
 from .data import LMAX, NFL, PAD
 from .nets import GATLayer
 
-VAR_KINDS = ("gine", "vgat", "egat")
+VAR_KINDS = ("gine", "vgat", "vgat1", "egat")
 N_NODES = LMAX + 2 * NFL + 1          # 22: 11 core, 5 flank N, 5 flank C, 1 toàn cục
 N_OFF = 33                            # hiệu vị trí kẹp vào [-16, 16]
 
@@ -63,12 +63,17 @@ class EGATLayer(nn.Module):
         self.ln, self.ln2, self.drop = nn.LayerNorm(dm), nn.LayerNorm(dm), nn.Dropout(drop)
         self.ff = nn.Sequential(nn.Linear(dm, ffn_mult * dm), nn.ReLU(), nn.Linear(ffn_mult * dm, dm))
 
-    def forward(self, x, mask, eidx):
+    def forward(self, x, mask, eidx, ef=None):
         B, N, _ = x.shape
         z = self.W(x).view(B, N, self.h, self.dk)
         zd = self.Wd(x).view(B, N, self.h, self.dk)
-        ek = self.edge(eidx).view(B, N, N, self.h, self.dk)
-        ev = self.edge_v(eidx).view(B, N, N, self.h, self.dk)
+        ek = self.edge(eidx)
+        ev = self.edge_v(eidx)
+        if ef is not None:
+            ek = ek + ef
+            ev = ev + ef
+        ek = ek.view(B, N, N, self.h, self.dk)
+        ev = ev.view(B, N, N, self.h, self.dk)
         s = F.leaky_relu(zd.unsqueeze(2) + z.unsqueeze(1) + ek, 0.2)
         e = torch.einsum("bijhd,hd->bhij", s, self.a)
         m = mask.view(1, 1, N, N) if mask.dim() == 2 else mask.unsqueeze(1)
@@ -79,7 +84,7 @@ class EGATLayer(nn.Module):
 
 
 class VarGraphNet(nn.Module):
-    def __init__(self, kind, mode, flank=0, edge=1, dm=64, layers=3, heads=4, hid=128, head_drop=0.2, gat_drop=0.1, ffn_mult=2,
+    def __init__(self, kind, mode, flank=0, edge=1, eflank=0, dm=64, layers=3, heads=4, hid=128, head_drop=0.2, gat_drop=0.1, ffn_mult=2,
                  ctx=False, ctx_dim=128):
         super().__init__()
         if kind not in VAR_KINDS:
@@ -87,7 +92,7 @@ class VarGraphNet(nn.Module):
         if mode != "none":
             raise ValueError(f"{kind} chỉ có bản allele-free: dùng !free (nhận '{mode}')")
         self.kind, self.base, self.mode, self.H = kind, kind, mode, 0
-        self.flank, self.edge_on = int(flank), int(edge)
+        self.flank, self.edge_on, self.eflank = int(flank), int(edge), int(eflank)
         self.aa = nn.Embedding(PAD + 1, dm)
         self.pn = nn.Embedding(LMAX, dm)                      # vị trí từ đầu N
         self.pc = nn.Embedding(LMAX, dm)                      # vị trí từ đầu C
@@ -99,12 +104,26 @@ class VarGraphNet(nn.Module):
             self.cp = nn.Sequential(nn.LayerNorm(ctx_dim), nn.Linear(ctx_dim, dm))
             self.cg = nn.Linear(2 * dm, dm)
         self.ctx_table = None                                 # tensor (R, ctx_dim) trên thiết bị, gán từ ngoài (dùng chung giữa các mô hình)
+        if self.eflank:                                       # đưa flank 5 aa vào CẠNH đồ thị (không thêm nút flank)
+            self.ef_proj_n = nn.Sequential(nn.LayerNorm(dm), nn.Linear(dm, dm))
+            self.ef_proj_c = nn.Sequential(nn.LayerNorm(dm), nn.Linear(dm, dm))
+            self.ef_gn = nn.Embedding(16 * N_OFF, dm)         # cổng chọn cạnh nào nhận flank N
+            self.ef_gc = nn.Embedding(16 * N_OFF, dm)         # cổng chọn cạnh nào nhận flank C
+            nn.init.constant_(self.ef_gn.weight, -2.0)        # khởi tạo cổng nhỏ (~0,12) để đầu huấn luyện không át đặc trưng lõi
+            nn.init.constant_(self.ef_gc.weight, -2.0)
+            if kind in ("vgat", "vgat1"):
+                self.ef_bias = nn.Linear(dm, heads, bias=False)
+                nn.init.normal_(self.ef_bias.weight, std=0.02)
         if kind == "gine":
             self.layers = nn.ModuleList([GINELayer(dm, ffn_mult, gat_drop) for _ in range(layers)])
         elif kind == "egat":
             if dm % heads:
                 raise ValueError(f"dmodel {dm} không chia hết cho heads {heads}")
             self.layers = nn.ModuleList([EGATLayer(dm, heads, gat_drop, ffn_mult=ffn_mult) for _ in range(layers)])
+        elif kind == "vgat1":
+            if dm % heads:
+                raise ValueError(f"dmodel {dm} không chia hết cho heads {heads}")
+            self.layers = nn.ModuleList([GATLayer(dm, heads, gat_drop, v2=False, ffn_mult=ffn_mult) for _ in range(layers)])
         else:
             if dm % heads:
                 raise ValueError(f"dmodel {dm} không chia hết cho heads {heads}")
@@ -134,40 +153,53 @@ class VarGraphNet(nn.Module):
         posC = self.pc((ln[:, None] - 1 - ar[None]).clamp(min=0))
         h = h + torch.cat([self.pn(ar)[None] + posC, self.pf(torch.arange(2 * NFL, device=dev))[None].expand(B, -1, -1)], 1)
         g = (self.glob[None] + self.glen(ln))[:, None]
+        flank_valid = codes[:, LMAX:] != PAD                                  # (B, 10) residue flank thật (không đệm)
         valid = torch.cat([ar[None] < ln[:, None],
-                           (codes[:, LMAX:] != PAD) & bool(self.flank),
+                           flank_valid & bool(self.flank),
                            torch.ones(B, 1, dtype=torch.bool, device=dev)], 1)             # (B, 22)
         if self.use_ctx:
             S = aid                                                           # (B,) chỉ số residue đầu peptide trong mảng ctx
             s5 = torch.arange(NFL, device=dev)
             idx = torch.cat([S[:, None] + ar[None], S[:, None] - NFL + s5[None], S[:, None] + ln[:, None] + s5[None]], 1)   # core, flank N, flank C
-            idx = torch.where(valid[:, :-1], idx, torch.zeros_like(idx)).clamp(min=0)
+            ctx_mask = torch.cat([ar[None] < ln[:, None], flank_valid & bool(self.flank or self.eflank)], 1)
+            idx = torch.where(ctx_mask, idx, torch.zeros_like(idx)).clamp(0, self.ctx_table.shape[0] - 1)
             p = self.cp(self.ctx_table[idx].float())                          # (B, 21, dm)
             h = h + torch.sigmoid(self.cg(torch.cat([h, p], -1))) * p
+        h_flank = h[:, LMAX:]                                                 # giữ riêng biểu diễn flank trước khi mặt nạ nút
         h = torch.cat([h, g], 1)                                              # (B, 22, dm)
         adj = valid[:, :, None] & valid[:, None, :] & self.struct[None]
         h = h * valid.unsqueeze(-1)
 
-        if self.kind in ("gine", "egat"):
-            if self.edge_on:
+        need_eidx = (self.kind in ("gine", "egat")) or bool(self.eflank)
+        if need_eidx:
+            if self.edge_on or self.eflank:
                 s = torch.arange(NFL, device=dev)
                 coord = torch.cat([ar[None].expand(B, -1), (s - NFL)[None].expand(B, -1),
-                                   ln[:, None] + s[None], torch.zeros(B, 1, dtype=torch.long, device=dev)], 1)    # vị trí trong protein
+                                   ln[:, None] + s[None], torch.zeros(B, 1, dtype=torch.long, device=dev)], 1)
                 r = (coord[:, :, None] - coord[:, None, :]).clamp(-16, 16) + 16
                 eidx = self.tpair[None] + r
             else:
                 eidx = torch.zeros(B, N_NODES, N_NODES, dtype=torch.long, device=dev)
-            if self.kind == "gine":
-                for layer in self.layers:
-                    h = layer(h, adj, eidx) * valid.unsqueeze(-1)
-            else:
-                mask = adj | self.eye[None]                                   # EGAT cần tự nối để hàng không rỗng
-                for layer in self.layers:
-                    h = layer(h, mask, eidx) * valid.unsqueeze(-1)
-        else:
-            mask = adj | self.eye[None]                                       # GATv2 cần tự nối để hàng không rỗng
+        ef_edge = None
+        if self.eflank:
+            mn = flank_valid[:, :NFL].unsqueeze(-1).to(h.dtype)               # (B, 5, 1)
+            mc = flank_valid[:, NFL:].unsqueeze(-1).to(h.dtype)               # (B, 5, 1)
+            fn = self.ef_proj_n((h_flank[:, :NFL] * mn).sum(1) / mn.sum(1).clamp(min=1))    # (B, dm)
+            fc = self.ef_proj_c((h_flank[:, NFL:] * mc).sum(1) / mc.sum(1).clamp(min=1))    # (B, dm)
+            ef_edge = torch.sigmoid(self.ef_gn(eidx)) * fn[:, None, None, :] + torch.sigmoid(self.ef_gc(eidx)) * fc[:, None, None, :]
+
+        if self.kind == "gine":
             for layer in self.layers:
-                h = layer(h, mask) * valid.unsqueeze(-1)
+                h = layer(h, adj, eidx) * valid.unsqueeze(-1)
+        elif self.kind == "egat":
+            mask = adj | self.eye[None]
+            for layer in self.layers:
+                h = layer(h, mask, eidx, ef=ef_edge) * valid.unsqueeze(-1)
+        else:
+            mask = adj | self.eye[None]                                       # GAT / GATv2 cần tự nối để hàng không rỗng
+            eb = self.ef_bias(ef_edge).permute(0, 3, 1, 2) if ef_edge is not None else None   # (B, h, N, N)
+            for layer in self.layers:
+                h = layer(h, mask, edge_bias=eb) * valid.unsqueeze(-1)
 
         mean = (h[:, :LMAX]).sum(1) / ln[:, None].to(h.dtype)                 # nút core không hợp lệ đã bằng 0
         last = h[torch.arange(B, device=dev), ln - 1]
