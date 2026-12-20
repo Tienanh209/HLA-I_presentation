@@ -38,9 +38,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset_dir", required=True)
     ap.add_argument("--fasta", required=True)
+    ap.add_argument("--out_subdir", default="ctx")
     a = ap.parse_args()
     d = project_path(a.dataset_dir) if not Path(a.dataset_dir).is_absolute() else Path(a.dataset_dir)
-    out = d / "ctx"
+    out = d / a.out_subdir
     out.mkdir(exist_ok=True)
     seqs = read_fasta(a.fasta if Path(a.fasta).is_absolute() else project_path(a.fasta))
     df = pd.read_parquet(d / "dataset.parquet", columns=["peptide", "protein", "n_flank", "c_flank", "neg_type"])

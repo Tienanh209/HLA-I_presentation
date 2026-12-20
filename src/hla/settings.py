@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, fields
 
 from ..utils import project_path
 
-BIG_PLMS = ("150M", "650M", "esmc300m", "esmc600m", "protbert", "prott5")     # cần GPU
+BIG_PLMS = ("150M", "650M", "esmc300m", "esmc600m", "protbert", "prott5", "ankh", "amplify350m")     # cần GPU
 ALL_EXPERIMENTS = ["A", "B", "C", "D", "E", "F", "G", "H", "K", "L", "R", "T"]
 
 

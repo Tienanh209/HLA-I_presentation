@@ -85,7 +85,8 @@ class Data:
     def __init__(self, cfg, log=print):
         self.cfg, self.log = cfg, log
         self._load()
-        self._restrict_to_pool()
+        if not getattr(self, "af811_protocol", False):
+            self._restrict_to_pool()
         self._pseudosequences()
         self.hold = sorted(self.df[self.df.split == "allele_holdout"].allele.unique())
         log(f"allele holdout: {self.hold}")
@@ -101,13 +102,17 @@ class Data:
         import pyarrow.parquet as pq
         hdr = pq.ParquetFile(path).schema.names
         self.has_study = "pmids" in hdr and "parent" in hdr
-        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late", "ext_known", "n_flank", "c_flank") if c in hdr]
+        extra = [c for c in ("pmids", "parent", "protein", "protein_split", "late", "ext_known", "n_flank", "c_flank",
+                             "pride_projects", "decoy_convention") if c in hdr]
         df = pd.read_parquet(path, columns=["peptide", "allele", "label", "neg_type", "split", "fold"] + extra)
+        if getattr(self, "af811_protocol", False):
+            self.source_row_count = len(df)
+            df["source_row"] = np.arange(len(df))
         if cfg.ctx_dir:                                  # chỉ mục ngữ cảnh protein (scripts/build_ctx.py), cùng thứ tự hàng với parquet
             cs = np.load(os.path.join(cfg.ds_dir, cfg.ctx_dir, "ctx_start.npy"))
             assert len(cs) == len(df), f"ctx_start.npy có {len(cs):,} hàng, dataset.parquet có {len(df):,}: dựng lại bằng build_ctx.py"
             df["cstart"] = cs.astype(np.int64)
-        if self.has_study:
+        if self.has_study and not getattr(self, "af811_protocol", False):
             # nghiên cứu nguồn của mỗi hàng: dương lấy từ pmids; decoy thừa hưởng từ peptide dương mà nó đối chiếu
             pos = df.neg_type == "pos"
             first = df.pmids.astype(str).str.split(";").str[0].where(pos & df.pmids.notna(), "")
@@ -119,7 +124,7 @@ class Data:
             log(f"giữ lại {len(held)} / {study[study != ''].nunique()} nghiên cứu cho H; "
                 f"dương dev bị giữ lại: {int((df.sheld & (df.split == 'dev') & pos).sum()):,}")
             df = df.drop(columns=["pmids", "parent"])
-        else:
+        elif not getattr(self, "af811_protocol", False):
             df["sheld"] = False
             log("dataset không có pmids/parent: bỏ thí nghiệm H")
         df["neg_type"] = df["neg_type"].replace({"N4": "N3"})

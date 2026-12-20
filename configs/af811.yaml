@@ -1,0 +1,17 @@
+dataset: hla_af_v3
+data_dir: data/processed
+decoy_convention: legacy
+run_name: af811
+quick_epochs: 10
+batch: 1024
+n_boot: 200
+core_seeds: [1, 2, 3, 4, 5]
+other_seeds: [1, 2, 3]
+contexts:
+  esmc600m: af811_ctx_esmc600m
+  650M: af811_ctx_650M
+  protbert: af811_ctx_protbert
+  prott5: af811_ctx_prott5
+  ankh: af811_ctx_ankh
+  amplify350m: af811_ctx_amplify350m
+  bare: af811_bare

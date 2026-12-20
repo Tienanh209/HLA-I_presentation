@@ -1,5 +1,7 @@
 # Tài liệu Dataset `hla_af_v3` (Allele-Free HLA-I Presentation, 8–11-mer)
 
+> Tài liệu lưu trữ dùng quy ước N1/N2 và tập đánh giá của v3. Giao thức hiện tại nằm ở [HLA-AF811](af811.md).
+
 Tài liệu này mô tả đầy đủ nguồn dữ liệu, quy trình lọc, tách tập chống rò rỉ, sinh decoy, trích xuất ngữ cảnh protein và kiểm tra chất lượng của bộ dữ liệu **`hla_af_v3`** dùng cho bài toán dự đoán trình diện HLA lớp I **không cần allele (allele-free)**. Mọi số liệu dưới đây được đối chiếu trực tiếp từ mã nguồn pipeline (`scripts/data_pipeline/s3_select_af.py`, `s4_build_af.py`, `s1d_pride_tables.py`, `config.py`), thống kê `results/data_inventory/hla_af_v3_stats.json` và log dựng tập `results/af_var_ctx_c1/train.log`.
 
 ---

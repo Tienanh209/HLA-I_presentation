@@ -52,6 +52,7 @@ def fake_embed(seq, dim):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ctx_dir", required=True)
+    ap.add_argument("--train_pool", type=Path, help="Source dataset.parquet for train-only PCA")
     ap.add_argument("--out_dir", default=None, help="thư mục ghi ctx_emb.npy + pca.npz (mặc định: ghi đè vào ctx_dir)")
     ap.add_argument("--model", default="esmc600m")
     ap.add_argument("--dim", type=int, default=128)
@@ -63,8 +64,6 @@ def main():
     d = Path(a.ctx_dir)
     out = Path(a.out_dir) if a.out_dir else d
     out.mkdir(parents=True, exist_ok=True)
-    if out != d and not (out / "ctx_start.npy").exists() and (d / "ctx_start.npy").exists():
-        shutil.copy2(d / "ctx_start.npy", out / "ctx_start.npy")
     offs = json.load(open(d / "ctx_proteins.json"))
     seqs = read_fasta(d / "ctx_proteins.fasta")
     total = sum(v[1] for v in offs.values())
@@ -78,6 +77,8 @@ def main():
             arr[o:o + len(s)] = fake_embed(s, a.dim)
         arr.flush()
         os.replace(out_tmp, out / "ctx_emb.npy")
+        if out != d and (d / "ctx_start.npy").exists():
+            shutil.copy2(d / "ctx_start.npy", out / "ctx_start.npy")
         print("xong (embedding giả)")
         return
 
@@ -86,9 +87,12 @@ def main():
     store = PLMStore(SimpleNamespace(hf_cache=a.hf_cache, emb_dir="/content/emb_cache"), dev, [])
     tok, mod, spaced = store._load(a.model)
     mid = PLM_IDS.get(a.model, a.model)
-    off = 0 if "prot_t5" in mid else 1
+    is_t5 = "prot_t5" in mid or "ankh" in mid
+    is_ankh = "ankh" in mid
+    is_amplify = "AMPLIFY" in mid
+    off = 0 if is_t5 else 1
     amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    if "prot_t5" in mid:
+    if is_t5:
         mod = mod.to(amp_dtype if amp_dtype == torch.bfloat16 else torch.float32)
     for p_ in mod.parameters():
         p_.requires_grad_(False)
@@ -96,6 +100,21 @@ def main():
     def _tokenize(cs):
         if spaced:
             cs = [re.sub(r"[UZOB]", "X", c) for c in cs]
+        if is_ankh:
+            v = tok.get_vocab() if not isinstance(tok, tuple) else tok[1]
+            eos, unk, pad = v.get("</s>", 1), v.get("<unk>", 2), v.get("<pad>", 0)
+            rows = [[v.get(ch, unk) for ch in c] + [eos] for c in cs]
+            ml = max(len(r) for r in rows)
+            ids = torch.tensor([r + [pad] * (ml - len(r)) for r in rows], dtype=torch.long, device=dev)
+            mask = torch.tensor([[1] * len(r) + [0] * (ml - len(r)) for r in rows], dtype=torch.long, device=dev)
+            return {"input_ids": ids, "attention_mask": mask}
+        if is_amplify:
+            cs = [re.sub(r"[UZOB]", "X", c) for c in cs]
+            tk = tok(cs, add_special_tokens=True, padding=True, return_tensors="pt").to(dev)
+            if "attention_mask" in tk:
+                # AMPLIFY expects additive attention_mask: 0.0 for valid tokens, -inf for padding
+                tk["attention_mask"] = torch.where(tk["attention_mask"].bool(), 0.0, float("-inf"))
+            return tk
         if isinstance(tok, tuple):
             if tok[0] == "t5":
                 sp = tok[1]
@@ -116,7 +135,8 @@ def main():
         tk = _tokenize([c for _, c in batch])
         for amp in (True, False):
             with torch.no_grad(), torch.autocast("cuda", dtype=amp_dtype, enabled=amp):
-                h = mod(**tk).last_hidden_state.float()
+                out_m = mod(**tk, output_hidden_states=True) if is_amplify else mod(**tk)
+                h = (out_m.hidden_states[-1] if is_amplify else out_m.last_hidden_state).float()
             if torch.isfinite(h).all():
                 break
         return [h[i, off:off + len(c)] for i, (_, c) in enumerate(batch)]
@@ -141,8 +161,15 @@ def main():
 
     # ---- PCA trên mẫu residue của vài protein ----
     rs = np.random.default_rng(0)
-    pick = set(rs.choice(len(seqs), min(a.pca_proteins, len(seqs)), replace=False).tolist())
     names = list(seqs)
+    if a.train_pool:
+        import pandas as pd
+        pool = pd.read_parquet(a.train_pool, columns=["protein", "split", "fold", "label"])
+        train = set(pool.loc[(pool.split == "dev") & (pool.fold == 1) & (pool.label == 1), "protein"])
+        names = [name for name in names if name in train]
+        if not names:
+            raise ValueError("No train proteins overlap the embedding index")
+    pick = rs.choice(len(names), min(a.pca_proteins, len(names)), replace=False)
     samp = [(names[i], seqs[names[i]][:W]) for i in sorted(pick)]
     feats = []
     for i in range(0, len(samp), 16):
@@ -173,6 +200,8 @@ def main():
     ok = np.isfinite(np.asarray(arr[::997])).all()
     assert ok, "embedding có NaN/inf"
     os.replace(out_tmp, out / "ctx_emb.npy")
+    if out != d and (d / "ctx_start.npy").exists():
+        shutil.copy2(d / "ctx_start.npy", out / "ctx_start.npy")
     print(f"xong: {total:,} residue x {a.dim} -> {out / 'ctx_emb.npy'} ({(time.time() - t0) / 60:.1f} phút)")
 
 

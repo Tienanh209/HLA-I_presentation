@@ -25,7 +25,7 @@ from src.utils import project_path  # noqa: E402
 
 REQUIRED = ["peptide", "allele", "label", "neg_type", "split", "fold"]
 OPTIONAL = ["protein", "protein_split", "group_id", "parent", "pmids", "n_studies", "first_date", "tier_pos_min",
-            "n_flank", "c_flank", "resolved", "late", "ext_known"]      # n_flank, c_flank, resolved: chỉ có ở dataset v3 allele-free
+            "n_flank", "c_flank", "resolved", "late", "ext_known", "pride_projects", "decoy_convention"]
 
 
 def parse_args():

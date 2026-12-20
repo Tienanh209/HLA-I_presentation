@@ -85,7 +85,8 @@ CFG = dict(
     AF_N_TRAIN_PROTEINS=3000,    # v1/v2: 600/200/200 và 2000/400/600. Pool allele-free: khoảng 12 nghìn protein có >= 10 ligand
     AF_N_VAL_PROTEINS=400,
     AF_N_TEST_PROTEINS=800,
-    NEG_RATIO_TRAIN=5,           # decoy mỗi loại trên mỗi dương ở tập train (huấn luyện chỉ dùng tối đa max_train_rows hàng nên 5 là đủ)
+    AF_DECOY_CONVENTION="legacy",  # "same-source-n1" for a freshly built AF811 pool
+    NEG_RATIO_TRAIN=5,           # target for the archived train pool before deduplication
     NEG_RATIO_EVAL=20,           # ở val và test: 20 mỗi loại, khớp BigMHC (khoảng 1:20); ngưỡng chọn trên val cùng tỉ lệ với test
     # Nguồn ngoài chỉ để kiểm tra (ext_test), chỉ cần cột peptide, đường dẫn tính từ datasets/raw/:
     #   dict(name="pxd073207", path="external/pxd073207_mono.csv", peptide="peptide", date="2026-01-19")

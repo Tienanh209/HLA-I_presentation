@@ -133,7 +133,7 @@ Công cụ ngoài (NetMHCpan, MHCflurry, MixMHCpred) cần allele, mô hình c�
 
 ### 6.9 Gộp conv_test và temporal (16/12/2026)
 - v3 chỉ có `test` (protein chưa thấy; 37.514 dương) + cờ `late`; `test_pre` / `test_post` là phần cũ / mới để phân tích độ lệch theo thời gian. Train và val vẫn chỉ giữ dữ liệu trước 2023-12-31. `ext_test` giữ riêng (nguồn ngoài IEDB, so với công cụ ngoài).
-- Mã: `Config.primary_split` ("test" cho v3, "conv_test" mặc định cho v1/v2), `configs/af_v3.yaml`.
+- Mã: `Config.primary_split` ("test" cho v3, "conv_test" mặc định cho v1/v2).
 
 ### 6.10 Tỉ lệ dương:âm của các công trình liên quan (16/12/2026)
 Chi tiết ở `docs/related_work.md` mục 8. Tóm tắt: đánh giá ở 1:1 (TransHLA), 1:5 (MUNIS), khoảng 1:20 (NetMHCpan-4.x, BigMHC), 1:99 (MHCflurry 2.0, MHCrank), 1:999 (RBM-MHC); không có chuẩn chung. Test của ta khoảng 1:20 mỗi loại decoy, khớp NetMHCpan / BigMHC. Kế hoạch: báo cáo chính ở 1:20, và đánh giá lại ở 1:1, 1:5, 1:99 bằng trọng số cho âm (hạ chính xác, nâng ước lượng); báo N1 và N2 riêng; báo PPV ở N = số ligand và N = 0,95 lần số ligand.
@@ -149,7 +149,7 @@ Chi tiết ở `docs/related_work.md` mục 8. Tóm tắt: đánh giá ở 1:1 (
 ## 6.12 Giai đoạn 1 mô hình đồ thị độ dài biến thiên (16/12/2026)
 
 Quyết định (sau thảo luận): ESM-C đóng băng, nhúng cả chuỗi protein rồi cắt cửa sổ (giai đoạn 2); flank có hai chế độ (không có / nút flank nối bằng cạnh); thử trên 8-11-mer trước.
-Giai đoạn 1 (đã code, mới chỉ chạy smoke test trên data giả): `gine` (GINE, cạnh có đặc trưng) và `vgat` (GATv2 cùng đồ thị, không đặc trưng cạnh), mỗi cái có `~flank=1`; thêm `gine~edge=0`. Năm mô hình trong `configs/af_v3_var.yaml`, huấn luyện 1:5 trộn N1+N2+N3, kiểm tra trên `test` và `ext_novel`, N1/N2/N3 riêng.
+Giai đoạn 1 (đã code, mới chỉ chạy smoke test trên data giả): `gine` (GINE, cạnh có đặc trưng) và `vgat` (GATv2 cùng đồ thị, không đặc trưng cạnh), mỗi cái có `~flank=1`; thêm `gine~edge=0`. Năm mô hình trong lượt v3 lưu trữ, huấn luyện 1:5 trộn N1+N2+N3, kiểm tra trên `test` và `ext_novel`, N1/N2/N3 riêng.
 Câu hỏi cần trả lời bằng kết quả: (1) GINE hơn GATv2 không (và phần hơn đến từ cạnh hay từ cộng tổng: so `gine` với `gine~edge=0` và `vgat`); (2) flank có giúp không; (3) 8-11-mer có làm giảm điểm 9-mer không (so với gatv2 cũ trên 9-mer v3).
 Chưa làm: ESM-C. Vấn đề mở của giai đoạn 2: decoy N3 (xáo trộn) không có vị trí tự nhiên trong protein, nên nhánh PLM có thể chỉ huấn luyện và báo N1, N2.
 
@@ -172,6 +172,6 @@ AUPRC (chance 0,050 / 0,071 / 0,052 / 0,053). Cột là tập kiểm tra; hàng 
 - Flank qua nút nối bằng cạnh không giúp (cả có và không ctx): không có lý do giữ trong mô hình chính nếu chưa có thiết kế khác.
 - GINE không hơn GATv2: trên cùng #ctx, vgat hơn gine khoảng 0,04 đến 0,06 AUPRC ở `test`. Chưa có vgat one-hot để tách riêng "đồ thị" khỏi "ctx". Đề xuất ban đầu (GINE) chưa được kết quả ủng hộ; đặc trưng cạnh (so với `gine~edge=0`) chưa được chạy trong lần này.
 - Dịch chuyển phân phối: `ext_novel` thấp hơn `test` rõ rệt (AUROC 0,81-0,86 so với 0,90-0,92). rec@P0,9 gần 0 ở mọi mô hình (tối đa 0,07).
-- Chưa so với TransHLA, MHCrank hay công cụ có allele (thí nghiệm K); chưa chạy `gine~edge=0`, vgat không ctx, và nhánh có N3 (stage 1, `configs/af_v3_var.yaml`).
+- Chưa so với TransHLA, MHCrank hay công cụ có allele (thí nghiệm K); chưa chạy `gine~edge=0`, vgat không ctx, và nhánh có N3 (stage 1).
 
 Lưu ý quy trình: N2 của train v3 chỉ có 4,45 âm mỗi dương (N1: 4,70), nên `train_ratio` lấy hết pool khi thiếu tới 20% và ghi cảnh báo. Embedding `ctx_emb.npy` (2,9 GB), `pca.npz` nằm trên Drive trong `data/processed/hla_af_v3/ctx/`; nhúng lại mất khoảng 25 phút trên T4.

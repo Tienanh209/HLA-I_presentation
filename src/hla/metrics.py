@@ -45,13 +45,27 @@ def at_threshold(y, s, thr):
 def evaluate(y, s, groups, rng, n_boot=200, thr=None, thr_f1=None):
     """Chỉ số điểm + khoảng 95% bootstrap (lấy mẫu lại NHÓM peptide, không phải hàng)."""
     y = y.astype(float)
-    au, ap, r90 = point_metrics(y, s)
+    if not len(y) or y.min() == y.max() or not np.isfinite(s).all():
+        raise ValueError("Metrics require both classes and finite scores")
+    order = np.argsort(-s, kind="stable")
+    sorted_y, sorted_scores = y[order], s[order]
+    _, groups = np.unique(groups[order], return_inverse=True)
+    ends = np.flatnonzero(np.r_[sorted_scores[1:] != sorted_scores[:-1], True])
+
+    def weighted(w):
+        tp = np.cumsum(w * sorted_y)[ends]
+        fp = np.cumsum(w * (1 - sorted_y))[ends]
+        return summarize(tp, fp) if tp[-1] and fp[-1] else None
+
+    au, ap, r90 = weighted(np.ones(len(y)))
     G = groups.max() + 1
     boots = []
     for _ in range(n_boot):
-        w = np.bincount(rng.integers(0, G, G), minlength=G)[groups].astype(float)
-        boots.append(summarize(*curves(y, s, w)[:2]))
-    lo, hi = np.percentile(boots, 2.5, axis=0), np.percentile(boots, 97.5, axis=0)
+        w = np.bincount(rng.integers(0, G, G), minlength=G)[groups]
+        sample = weighted(w)
+        if sample is not None:
+            boots.append(sample)
+    lo, hi = np.percentile(boots, [2.5, 97.5], axis=0) if boots else np.full((2, 3), np.nan)
     out = dict(n_pos=int(y.sum()), n_neg=int(len(y) - y.sum()), chance_auprc=float(y.mean()),
                auroc=au, auroc_lo=lo[0], auroc_hi=hi[0], auprc=ap, auprc_lo=lo[1], auprc_hi=hi[1],
                rec90=r90, rec90_lo=lo[2], rec90_hi=hi[2])

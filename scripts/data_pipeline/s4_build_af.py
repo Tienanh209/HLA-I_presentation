@@ -33,6 +33,10 @@ def run(cfg: dict) -> pd.DataFrame:
     prov = json.load(open(f"{D['interim_src']}/provenance.json"))
     Lhs, SEED = list(sel["lengths"]), sel["seed"]
     KT, KE = int(cfg["NEG_RATIO_TRAIN"]), int(cfg["NEG_RATIO_EVAL"])
+    convention = cfg.get("AF_DECOY_CONVENTION", "legacy")
+    if convention not in ("legacy", "same-source-n1"):
+        raise ValueError(f"Unknown AF_DECOY_CONVENTION: {convention}")
+    canonical = convention == "same-source-n1"
     NEST = bool(cfg.get("NESTED_FILTER", True))
     LOG = Log()
 
@@ -164,7 +168,7 @@ def run(cfg: dict) -> pd.DataFrame:
     def ok_decoy(q):
         return q not in global_pos and not (NEST and nested(q))
 
-    def draw(pis, cum, Lk, k):
+    def draw(pis, cum, Lk, k, exclude_proteins=()):
         """k cửa sổ ngẫu nhiên: [(peptide, n_flank, c_flank, protein_id)]."""
         out, seen, tries = [], set(), 0
         if not len(pis) or cum[-1] == 0:
@@ -173,7 +177,7 @@ def run(cfg: dict) -> pd.DataFrame:
             tries += 1
             j = min(int(np.searchsorted(cum, rng.random() * cum[-1], side="right")), len(pis) - 1)
             s = seqs[pis[j]]
-            if len(s) < Lk:
+            if len(s) < Lk or ids[pis[j]] in exclude_proteins:
                 continue
             i = int(rng.integers(len(s) - Lk + 1))
             q = s[i:i + Lk]
@@ -198,15 +202,17 @@ def run(cfg: dict) -> pd.DataFrame:
         sp, Lk = r.protein_split, len(r.peptide)
         K = KT if sp == "train" else KE
         pis, cum = by_split[(sp, Lk)]
-        for q, nf, cf, pr in draw(pis, cum, Lk, K):
-            rows.append((q, "N1", r.peptide, sp, pr, r.group_id, nf, cf, r.is_ext))
-        own = [idx_of[a] for a in str(r.proteins).split(";") if a in idx_of]
+        source_ids = set(str(r.proteins).split(";"))
+        for q, nf, cf, pr in draw(pis, cum, Lk, K, source_ids if canonical else ()):
+            rows.append((q, "N2" if canonical else "N1", r.peptide, sp, pr, r.group_id, nf, cf, r.is_ext))
+        own = [idx_of[a] for a in ([r.protein] if canonical else str(r.proteins).split(";")) if a in idx_of]
         if own:
             ow = np.cumsum(np.clip([len(seqs[i]) - Lk + 1 for i in own], 0, None))
             for q, nf, cf, pr in draw(own, ow, Lk, K):
-                rows.append((q, "N2", r.peptide, sp, pr, r.group_id, nf, cf, r.is_ext))
-        for q in shuffled(r.peptide, K):
-            rows.append((q, "N3", r.peptide, sp, r.protein, r.group_id, r.n_flank, r.c_flank, r.is_ext))
+                rows.append((q, "N1" if canonical else "N2", r.peptide, sp, pr, r.group_id, nf, cf, r.is_ext))
+        for q in sorted(shuffled(r.peptide, K)):
+            nf, cf = ("", "") if canonical else (r.n_flank, r.c_flank)
+            rows.append((q, "N3", r.peptide, sp, r.protein, r.group_id, nf, cf, r.is_ext))
     dec = pd.DataFrame(rows, columns=["peptide", "neg_type", "parent", "protein_split", "protein", "group_id",
                                       "n_flank", "c_flank", "is_ext"])
     dec = dec.drop_duplicates(["peptide", "neg_type"])
@@ -246,6 +252,8 @@ def run(cfg: dict) -> pd.DataFrame:
     LOG("8. bỏ decoy trùng chuỗi giữa hai tập", len(full), f"({len(bad):,} chuỗi)")
     full["allele"] = "ANY"
     full["length"] = full.peptide.str.len()
+    full["pride_projects"] = full.pmids.where(full.is_ext.eq(1) & full.label.eq(1), "")
+    full["decoy_convention"] = convention
     full = full.drop(columns=["is_ext"])
     full.to_csv(f"{D['final']}/dataset.csv.gz", index=False)
     LOG.save(f"{D['final']}/curation_log.csv")
@@ -274,7 +282,7 @@ def run(cfg: dict) -> pd.DataFrame:
         dd_ = d[d.label == 0]
         ds_ = dd_.sample(min(5000, len(dd_)), random_state=1)
         chk("decoy (mẫu 5000) không lồng nhau với ligand đã biết", not any(nested(q) for q in ds_.peptide))
-    fl = d.groupby("label").apply(lambda g: float(((g.n_flank.str.len() == FL) & (g.c_flank.str.len() == FL)).mean()),
+    fl = d[d.neg_type != "N3"].groupby("label").apply(lambda g: float(((g.n_flank.str.len() == FL) & (g.c_flank.str.len() == FL)).mean()),
                                   include_groups=False)
     chk("tỉ lệ có đủ flank 2 đầu của dương và decoy lệch không quá 3 điểm %", abs(fl.get(1, 0) - fl.get(0, 0)) < 0.03,
         f"(dương {fl.get(1, 0):.3f}, decoy {fl.get(0, 0):.3f})")
@@ -312,7 +320,7 @@ def run(cfg: dict) -> pd.DataFrame:
     nbad = sum(r.startswith("[LỖI]") for r in REP)
     open(f"{D['final']}/validation_report.txt", "w", encoding="utf-8").write("\n".join(REP) + f"\n\nSố kiểm tra lỗi: {nbad}\n")
     mark_done(f"{D['final']}/s4af.done.json", n_rows=int(len(d)), n_pos=int((d.label == 1).sum()), errors=nbad,
-              neg_ratio_train=KT, neg_ratio_eval=KE)
+              neg_ratio_train=KT, neg_ratio_eval=KE, decoy_convention=convention)
     print(f"\nSố kiểm tra lỗi: {nbad}. Đã lưu {D['final']}/dataset.csv.gz")
     return d
 

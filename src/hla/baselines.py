@@ -23,7 +23,10 @@ from __future__ import annotations
 import glob
 import os
 import re
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -98,6 +101,81 @@ def _exported_items(cfg, splits=None, negs=None):
             if os.path.exists(p):
                 items.append((split, neg, p))
     return items
+
+
+def _netmhcpan_el_scores(output, peptides, alleles):
+    """Read one Score_EL per input peptide and requested allele."""
+    scores = {}
+    columns = None
+    for line in output.splitlines():
+        fields = line.split()
+        if fields[:3] == ["Pos", "MHC", "Peptide"] and "Score_EL" in fields:
+            columns = fields.index("Score_EL")
+        elif columns is not None and len(fields) > columns and fields[0].isdigit():
+            allele, peptide = netmhcpan_allele(fields[1]), fields[2]
+            key = (peptide, allele)
+            score = float(fields[columns])
+            if key in scores or peptide not in peptides or allele not in alleles or not np.isfinite(score):
+                raise ValueError(f"Invalid or duplicate NetMHCpan score for {peptide}, {allele}")
+            scores[key] = score
+    if len(scores) != len(peptides) * len(alleles):
+        raise ValueError(f"NetMHCpan returned {len(scores)} scores for {len(peptides)} peptides and {len(alleles)} alleles")
+    return [max(scores[peptide, allele] for allele in alleles) for peptide in peptides]
+
+
+def netmhcpan_scores_af(cfg, executable, runtime_dir=None, chunk_size=2048, overwrite=False, log=print):
+    """Score the union of exported peptides, then emit scores in original row order."""
+    items = _exported_items(cfg)
+    if len(items) != len(cfg.k_splits) * len(k_negs(cfg)):
+        raise ValueError("Export all configured benchmark splits before running NetMHCpan")
+    outputs = [(path, score_path(cfg, "netmhcpan_a12", split, neg)) for split, neg, path in items]
+    pending = {dst for _, dst in outputs if overwrite or not os.path.exists(dst)}
+    if not pending:
+        return
+    frames = [(pd.read_csv(path, usecols=["row", "peptide"], keep_default_na=False), dst)
+              for path, dst in outputs]
+    peptides = sorted(set().union(*(frame.peptide for frame, _ in frames)))
+    if any(not re.fullmatch(r"[A-Z]{8,11}", peptide) for peptide in peptides):
+        raise ValueError("Expected uppercase 8–11-mer peptide inputs for NetMHCpan")
+    alleles = tuple(netmhcpan_allele(a) for a in A12_SUPERTYPES)
+    command = [str(executable), "-p", "-a", ",".join(alleles)]
+    env = os.environ.copy()
+    if runtime_dir:
+        runtime_dir = str(Path(runtime_dir).resolve())
+        command.extend(["-rdir", runtime_dir])
+        env["NETMHCpan"] = runtime_dir
+    cache = Path(baseline_dir(cfg)) / "netmhcpan_a12_chunks"
+    cache.mkdir(exist_ok=True)
+    by_peptide = {}
+    with tempfile.TemporaryDirectory(prefix="netmhcpan-") as tmp:
+        env["TMPDIR"] = tmp
+        input_path = Path(tmp) / "inputs.pep"
+        for start in range(0, len(peptides), chunk_size):
+            batch = peptides[start:start + chunk_size]
+            saved = cache / f"{start:09d}.csv"
+            if saved.exists() and not overwrite:
+                cached = pd.read_csv(saved, keep_default_na=False)
+                if cached.peptide.tolist() != batch or not np.isfinite(cached.score).all():
+                    raise ValueError(f"NetMHCpan cache does not match this input: {saved}")
+                values = cached.score.tolist()
+            else:
+                input_path.write_text("\n".join(batch) + "\n")
+                result = subprocess.run([*command, str(input_path)], capture_output=True, text=True, env=env)
+                if result.returncode:
+                    detail = (result.stderr or result.stdout).strip().splitlines()[-8:]
+                    raise RuntimeError(f"NetMHCpan exited {result.returncode}: {' | '.join(detail)}")
+                values = _netmhcpan_el_scores(result.stdout, dict.fromkeys(batch), alleles)
+                partial = saved.with_suffix(".tmp")
+                pd.DataFrame(dict(peptide=batch, score=values)).to_csv(partial, index=False)
+                partial.replace(saved)
+            by_peptide.update(zip(batch, values))
+            log(f"   NetMHCpan {min(start + chunk_size, len(peptides)):,}/{len(peptides):,} peptides")
+    for frame, dst in frames:
+        if dst not in pending:
+            continue
+        partial = Path(dst).with_suffix(".tmp")
+        frame.assign(score=frame.peptide.map(by_peptide))[["row", "score"]].to_csv(partial, index=False)
+        partial.replace(dst)
 
 
 def mhcflurry_scores(test_csv: str, out_csv: str, log=print):

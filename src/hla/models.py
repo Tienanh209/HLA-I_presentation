@@ -226,7 +226,7 @@ class Session:
         model.eval()
         n, out = len(ins[0]), []
         with torch.no_grad():
-            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat", "vgat1", "egat") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
+            bs = 2048 if getattr(model, "kind", "") in ("hgatv2", "gine", "vgat", "vgat1", "egat", "gtrans", "vtrans") else 8192     # tensor attention / cạnh (B,N,N,dm) lớn
             for i in range(0, n, bs):
                 xb = [t[i:i + bs].to(self.dev) for t in ins]
                 xb = [t.float() if t.dtype == torch.float16 else t for t in xb]
@@ -244,7 +244,8 @@ class Session:
         lossf = nn.BCEWithLogitsLoss()
         yt = torch.tensor(ytr, dtype=torch.float32)
         best, state, n = -1, None, len(ytr)
-        for _ in range(epochs):
+        model.val_history = []
+        for epoch in range(1, epochs + 1):
             model.train()
             perm = torch.randperm(n)
             for i in range(0, n, bs):
@@ -255,8 +256,10 @@ class Session:
                 lossf(model(*xb), yt[idx].to(self.dev)).backward()
                 opt.step()
             ap = average_precision_score(yva, self.predict(model, va_ins))
+            model.val_history.append(float(ap))
             if ap > best:
                 best, state = ap, {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                model.best_epoch = epoch
         model.load_state_dict(state)
         model.val_auprc = float(best)
         return model

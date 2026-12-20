@@ -42,15 +42,9 @@ def main():
     out = d / a.out_subdir
     out.mkdir(exist_ok=True)
 
-    cols = ["peptide", "neg_type", "split"]
-    import pyarrow.parquet as pq
-    hdr = set(pq.ParquetFile(d / "dataset.parquet").schema.names)
-    if "ext_known" in hdr:
-        cols.append("ext_known")
+    cols = ["peptide", "neg_type", "split", "fold"]
     df = pd.read_parquet(d / "dataset.parquet", columns=cols)
     keep = df.neg_type.ne("N3") & df.peptide.str.len().isin([8, 9, 10, 11])
-    if "ext_known" in df.columns:
-        keep &= ~((df.split == "ext_test") & df.ext_known.astype(bool))
 
     # Gán offset cho mỗi peptide duy nhất (sắp theo độ dài để batch đệm tối ưu)
     peps = sorted(set(df.loc[keep, "peptide"].values), key=lambda s: (len(s), s))
@@ -100,11 +94,11 @@ def main():
                 h = mod(**tk).last_hidden_state.float()
         return h
 
-    # ---- PCA trên mẫu peptide từ dev ----
+    # ---- PCA chỉ dùng peptide trong train ----
     rs = np.random.default_rng(0)
-    dev_peps = sorted(set(df.loc[keep & (df.split == "dev"), "peptide"].values))
-    pick = rs.choice(len(dev_peps), min(a.pca_peptides, len(dev_peps)), replace=False)
-    samp = [dev_peps[i] for i in sorted(pick)]
+    train_peps = sorted(set(df.loc[(df.neg_type == "pos") & (df.split == "dev") & (df.fold == 1), "peptide"].values))
+    pick = rs.choice(len(train_peps), min(a.pca_peptides, len(train_peps)), replace=False)
+    samp = [train_peps[i] for i in sorted(pick)]
     feats = []
     for i in range(0, len(samp), a.batch_size):
         b = samp[i:i + a.batch_size]

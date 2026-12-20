@@ -13,8 +13,10 @@ from .data import L, encode
 
 PLM_IDS = {"150M": "facebook/esm2_t30_150M_UR50D", "650M": "facebook/esm2_t33_650M_UR50D",
            "esmc300m": "biohub/ESMC-300M", "esmc600m": "biohub/ESMC-600M",
-           "protbert": "Rostlab/prot_bert", "prott5": "Rostlab/prot_t5_xl_half_uniref50-enc"}
-PLM_H = {"150M": 640, "650M": 1280, "esmc300m": 960, "esmc600m": 1152, "protbert": 1024, "prott5": 1024}
+           "protbert": "Rostlab/prot_bert", "prott5": "Rostlab/prot_t5_xl_half_uniref50-enc",
+           "ankh": "ElnaggarLab/ankh-base", "amplify350m": "chandar-lab/AMPLIFY_350M"}
+PLM_H = {"150M": 640, "650M": 1280, "esmc300m": 960, "esmc600m": 1152,
+         "protbert": 1024, "prott5": 1024, "ankh": 768, "amplify350m": 960}
 
 
 class PLMStore:
@@ -33,13 +35,55 @@ class PLMStore:
         self.free()
         mid, hc = PLM_IDS.get(tag, tag), self.cfg.hf_cache
         remote = False                            # ESM C: True nếu phải dùng mã nguồn từ hub (xem bên dưới)
-        if "prot_t5" in mid:
+        if "prot_t5" in mid or "ankh" in mid:
             from transformers import T5EncoderModel
             mod = T5EncoderModel.from_pretrained(mid, cache_dir=hc)
         elif "prot_bert" in mid:
             # config.json của Rostlab/prot_bert không có "model_type" nên AutoModel không nhận ra
             from transformers import BertModel
             mod = BertModel.from_pretrained(mid, cache_dir=hc)
+        elif "AMPLIFY" in mid:
+            try:
+                import xformers.ops  # noqa: F401
+            except ImportError:
+                import sys, types, torch.nn as nn, torch.nn.functional as F
+                # Pure-PyTorch shim matching xformers.ops.SwiGLU state_dict keys (w12, w3) and SDPA fallback
+                class _SwiGLU(nn.Module):
+                    def __init__(self, in_features, hidden_features, out_features=None, bias=True):
+                        super().__init__()
+                        out_features = out_features or in_features
+                        self.w12 = nn.Linear(in_features, 2 * hidden_features, bias=bias)
+                        self.w3 = nn.Linear(hidden_features, out_features, bias=bias)
+                    def forward(self, x):
+                        x1, x2 = self.w12(x).chunk(2, dim=-1)
+                        return self.w3(F.silu(x1) * x2)
+                def _mea(query, key, value, attn_bias=None, p=0.0, scale=None):
+                    # xformers expects (B, L, H, D); torch SDPA expects (B, H, L, D)
+                    q, k, v = query.transpose(1, 2), key.transpose(1, 2), value.transpose(1, 2)
+                    if attn_bias is not None and attn_bias.ndim == 4:
+                        attn_bias = attn_bias.to(q.dtype)
+                    out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_bias, dropout_p=p, scale=scale)
+                    return out.transpose(1, 2)
+                xf = types.ModuleType("xformers")
+                xfo = types.ModuleType("xformers.ops")
+                xfo.SwiGLU = _SwiGLU
+                xfo.memory_efficient_attention = _mea
+                xf.ops = xfo
+                sys.modules.setdefault("xformers", xf)
+                sys.modules.setdefault("xformers.ops", xfo)
+                import transformers.dynamic_module_utils as _dmu
+                _orig_check = _dmu.check_imports
+                _dmu.check_imports = lambda fn, _orig=_orig_check: [p for p in _orig(fn) if p != "xformers"]
+            from transformers import AutoModel
+            remote = True
+            mod = AutoModel.from_pretrained(mid, cache_dir=hc, trust_remote_code=True, low_cpu_mem_usage=False)
+            if hasattr(mod, "freqs_cis") and getattr(mod.freqs_cis, "is_meta", False):
+                # transformers v5 initializes non-buffer attrs on meta device; recompute rotary freqs cleanly
+                rot_mod = sys.modules[mod.__class__.__module__]
+                mod.freqs_cis = rot_mod.precompute_freqs_cis(
+                    mod.config.hidden_size // mod.config.num_attention_heads,
+                    mod.config.max_length,
+                ).to(self.dev)
         elif "ESMC" in mid:
             # ESM C (EvolutionaryScale / Biohub). transformers >= 5 có sẵn bản port (EsmcModel): nạp thẳng, không cần
             # gói `esm`. Đã kiểm trên Colab (transformers 5.24): biohub/ESMC-300M -> (n, 11, 960), 11 = <cls> + 9 + <eos>.

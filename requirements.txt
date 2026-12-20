@@ -9,3 +9,4 @@ scipy
 biopython          # BLOSUM62 (features.py)
 transformers       # PLM: ESM-2, ESM C, ProtBert, ProtT5 (chỉ cần khi chạy B/PLM trên GPU)
 sentencepiece      # tokenizer ProtT5
+lightgbm            # HLA-AF811 classifier comparison
