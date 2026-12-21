@@ -61,20 +61,13 @@ def local_model(data, fit, seed, settings, device, cache):
                 return onehot_features(d, use_flank=False)
 
         model = make_model(fit.spec, seed)
-        best_epoch, history, score_options = None, (), {}
-        if fit.spec == "plm_lightgbm":
-            model.fit(features(tr), tr.y, eval_set=[(features(va), va.y)], eval_metric="average_precision")
-            history = model.evals_result_["valid_0"]["average_precision"]
-            best_epoch = int(np.argmax(history)) + 1
-            score_options["num_iteration"] = best_epoch
-        else:
-            model.fit(features(tr), tr.y)
+        model.fit(features(tr), tr.y)
 
         def score(d):
-            return score_dataset(model, d, features, **score_options)
+            return score_dataset(model, d, features)
 
         val_scores = score(va)
-        return score, val_scores, best_epoch, average_precision_score(va.y, val_scores), tr.n, history
+        return score, val_scores, None, average_precision_score(va.y, val_scores), tr.n, ()
 
     from .models import Session, Spec
     from .settings import Config
@@ -162,11 +155,6 @@ def run_seed(directory, settings, data, external_cfg, seed, device, groups=None)
         except ScoreUnavailable as exc:
             missing.append(dict(seed=seed, **asdict(fit), missing=str(exc)))
             continue
-        except ModuleNotFoundError as exc:
-            if fit.spec != "plm_lightgbm" or exc.name != "lightgbm":
-                raise
-            missing.append(dict(seed=seed, **asdict(fit), missing="Python package lightgbm"))
-            continue
         if not np.isfinite(vs).all():
             raise ValueError(f"Nonfinite validation scores for {fit.model}")
         threshold = threshold_f1(val.label.to_numpy(), vs)
@@ -213,6 +201,7 @@ def summarize(directory):
     if not paths:
         return
     results = pd.concat([pd.read_csv(path) for path in paths], ignore_index=True)
+    results = results[~((results["group"] == "classifier") & (results["model"] == "LightGBM"))]
     atomic_csv(results, directory / "metrics.csv")
     group = results.groupby(KEYS, dropna=False, sort=False)
     stats = group.agg(n_seeds=("seed", "nunique"), n_pos=("n_pos", "first"), n_neg=("n_neg", "first"))

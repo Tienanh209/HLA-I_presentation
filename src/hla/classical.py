@@ -75,9 +75,6 @@ def make_model(name: str, seed: int):
         return make_pipeline(StandardScaler(), SGDClassifier(loss="hinge", alpha=1e-4, max_iter=1000, random_state=seed))
     if name == "plm_rf":
         return RandomForestClassifier(n_estimators=200, max_depth=16, n_jobs=-1, random_state=seed)
-    if name == "plm_lightgbm":
-        from lightgbm import LGBMClassifier
-        return LGBMClassifier(n_estimators=200, random_state=seed, verbosity=-1)
     raise ValueError(f"Unknown model: {name}")
 
 

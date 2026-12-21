@@ -127,7 +127,7 @@ PCA được khớp trên residue thuộc protein nguồn của peptide dương 
 1. **So sánh với baseline.** Khối zero-shot gồm TransHLA-I, MHCflurry 2.0 AP, MHCflurry 2.0 A12 và NetMHCpan 4.1b. Các thiết lập A12 dùng cùng panel 12 allele và lấy điểm lớn nhất trên panel, với `Score_EL` cho NetMHCpan. Khối huấn luyện lại gồm TransHLA-I, MHCrank và MHCflurry AP trên train của HLA-AF811. ProtFE-GAT là mô hình đề xuất. So sánh chính dùng N1 trên `test` và `ext_test`, với bảng N2 rút gọn.
 2. **Ablation.** Các biến thể gồm One-hot + LR, One-hot + EGAT, PLM protein + LR (linear probe), PLM k-mer 8–11 + EGAT và PLM protein + EGAT với ba cách xử lý flank. Ba biến thể cuối lần lượt bỏ flank, đưa flank vào nút và đưa flank vào cạnh. N1 là phân tích chính, với bảng N2 rút gọn.
 3. **So sánh PLM.** Trên N1, giữ cố định EGAT và flank cạnh, thay PLM giữa ESM-C 600M, ESM-2 650M, ProtBert, ProtT5-XL-enc, Ankh-base và AMPLIFY-350M.
-4. **So sánh bộ phân loại.** Trên N1, giữ cùng biểu diễn protein nguồn ESM-C 600M. Nhóm cổ điển gồm RF, SVM tuyến tính và LightGBM. Nhóm chuỗi gồm CNN, BiLSTM, ConvNeXt1D và Transformer Encoder. Nhóm đồ thị gồm Graph Transformer, GAT, GATv2 và EGAT.
+4. **So sánh bộ phân loại.** Trên N1, giữ cùng biểu diễn protein nguồn ESM-C 600M. Nhóm cổ điển gồm RF và SVM tuyến tính. Nhóm chuỗi gồm CNN, BiLSTM, ConvNeXt1D và Transformer Encoder. Nhóm đồ thị gồm Graph Transformer, GAT, GATv2 và EGAT.
 5. **Độ bền.** Thiết kế chéo gồm bốn tổ hợp train N1/N2 × test N1/N2 với ProtFE-GAT để kiểm tra mức độ phụ thuộc vào tín hiệu protein nguồn. Một mô hình khác trộn N1 và N2 với số âm xấp xỉ bằng nhau và tỷ lệ dương:âm tổng là 1:5. Phân tích N3 dùng One-hot + EGAT không ngữ cảnh và không flank trong ma trận train/test N1, N2 và N3. Chỉ số cũng được tính riêng cho 8-, 9-, 10- và 11-mer. So sánh baseline được lặp lại ở 1:20 và 1:1, trong đó 1:1 giúp đối chiếu với tỷ lệ của TransHLA-I gốc.
 
 #### Chọn checkpoint, ngưỡng và seed
@@ -177,7 +177,7 @@ HLA-AF811 cung cấp các tập đánh giá trình diện HLA-I không phụ thu
 - `[Figure TBD: Hình 3]` — Comparison: so sánh `ProtFE-GAT` với TransHLA-I, MHCflurry 2.0 (AP/A12) và NetMHCpan `[TBD]`.
 - `[Figure TBD: Hình 4]` — Ablation trên ESM-C 600M + EGAT (từ one-hot + LR đến flank làm cạnh).
 - `[Figure TBD: Hình 5]` — PLM Comparison: so sánh 6 PLM trên `ProtFE-GAT`.
-- `[Figure TBD: Hình 6]` — Classifier Comparison: so sánh 11 bộ phân loại (cổ điển, chuỗi, đồ thị).
+- `[Figure TBD: Hình 6]` — Classifier Comparison: so sánh 10 bộ phân loại (cổ điển, chuỗi, đồ thị).
 - `[Figure TBD: Hình 7]` — Robustness: train trộn N1+N2 vs train tách và breakdown 8/9/10/11-mer.
 
 ---

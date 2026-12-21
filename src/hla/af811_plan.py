@@ -65,7 +65,7 @@ def matrix():
         fit = Fit(name, "torch", "N1", f"{arch}!free#ctx~eflank=1", "esmc600m")
         yield Job(fit, "classifier", ("N1",), INTERNAL)
     yield Job(Fit("ProtFE-GAT", "torch", "N1", MAIN, "esmc600m"), "classifier", ("N1",), INTERNAL)
-    for name, spec in (("RF", "plm_rf"), ("Linear SVM", "plm_svm"), ("LightGBM", "plm_lightgbm")):
+    for name, spec in (("RF", "plm_rf"), ("Linear SVM", "plm_svm")):
         yield Job(Fit(name, "classical", "N1", spec, "esmc600m"), "classifier", ("N1",), INTERNAL)
     for neg in (*DECOYS, "N3"):
         fit = Fit("One-hot + EGAT", "torch", neg, "egat!free")
